@@ -4,6 +4,7 @@ import { calculateUserScore } from "@/features/scoring";
 import { persistUserScores } from "@/features/developer/services";
 import { createCacheStore, getCacheConfigFromEnv } from "@/lib/cache";
 import { getDatabaseStore, type DatabaseStore } from "@/lib/db";
+import { getPositiveEnvInt, isUserDataFresh } from "@/utils/stale";
 import { getDisplayLimit } from "./display-limit";
 import { buildLeaderboardCacheKey, mapRowsToScoredLeaderboardEntries } from "./leaderboard-helpers";
 import type {
@@ -33,27 +34,20 @@ export type { CalculateLeaderboardResponse, LeaderboardMeta, LeaderboardResult, 
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-function getEnvInt(key: string, fallback: number): number {
-  const raw = process.env[key]?.trim();
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 function getStaleDays(): number {
-  return getEnvInt("LEADERBOARD_USER_STALE_DAYS", 30);
+  return getPositiveEnvInt("LEADERBOARD_USER_STALE_DAYS", 30);
 }
 
 function getSeedLimit(): number {
-  return getEnvInt("LEADERBOARD_SEED_LIMIT", 256);
+  return getPositiveEnvInt("LEADERBOARD_SEED_LIMIT", 256);
 }
 
 function getRefreshLimit(): number {
-  return getEnvInt("LEADERBOARD_REFRESH_LIMIT", 500);
+  return getPositiveEnvInt("LEADERBOARD_REFRESH_LIMIT", 500);
 }
 
 function getConcurrency(): number {
-  return getEnvInt("LEADERBOARD_CONCURRENCY", 3);
+  return getPositiveEnvInt("LEADERBOARD_CONCURRENCY", 3);
 }
 
 async function runConcurrent<T>(
@@ -177,8 +171,12 @@ export async function refreshStaleUsers(
   const fetchMetrics: { duration: number; errors: { part: string; reason: string }[] }[] = [];
 
   const topUsers = await db.getTopUsers(country, refreshLimit);
-  const now = new Date();
-  const staleUsers = topUsers.filter((row) => row.stale_after < now);
+  const now = Date.now();
+  const staleUsers = topUsers.filter((row) =>
+    row.updated_at !== undefined
+      ? !isUserDataFresh(row.updated_at, staleDays, now)
+      : row.stale_after.getTime() < now,
+  );
 
   await runConcurrent(staleUsers, concurrency, async (row) => {
     try {

@@ -162,6 +162,40 @@ describe("calculate-leaderboard service optimizations", () => {
       });
       expect(mocks.persistUserScores).toHaveBeenCalledTimes(1);
     });
+
+    test("evaluates updated_at against staleDays when updated_at is provided", async () => {
+      const mockDb = {
+        getTopUsers: vi.fn().mockResolvedValue([
+          {
+            username: "staleByUpdatedAt",
+            updated_at: new Date(Date.now() - 10 * 86_400_000),
+            stale_after: new Date(Date.now() + 20 * 86_400_000),
+            final_score: 80,
+          },
+          {
+            username: "freshByUpdatedAt",
+            updated_at: new Date(Date.now() - 2 * 86_400_000),
+            stale_after: new Date(Date.now() - 1000),
+            final_score: 90,
+          },
+        ]),
+      } as unknown as DatabaseStore;
+
+      mocks.getUserData.mockResolvedValue({
+        data: { login: "staleByUpdatedAt" },
+        metrics: { duration: 15, errors: [] },
+      });
+      mocks.calculateUserScore.mockReturnValue({ finalScore: 85 });
+
+      const result = await refreshStaleUsers(mockDb, "sweden", 10, 7, 2);
+
+      expect(result.refreshedCount).toBe(1);
+      expect(mocks.getUserData).toHaveBeenCalledTimes(1);
+      expect(mocks.getUserData).toHaveBeenCalledWith("staleByUpdatedAt", {
+        cacheInRedis: false,
+        withMetrics: true,
+      });
+    });
   });
 
   describe("calculateLeaderboard", () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   cacheGet: vi.fn(),
@@ -50,6 +50,10 @@ import { getUserProfile } from "../services/user-service";
 describe("Profile & Score Caching", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe("buildProfileCacheKey", () => {
@@ -172,7 +176,8 @@ describe("Profile & Score Caching", () => {
           topPullRequests: [],
           topCommunityContributions: [],
         },
-        stale_after: new Date(Date.now() + 86400000), // fresh for 1 day
+        stale_after: new Date(Date.now() + 86400000),
+        updated_at: new Date(Date.now() - 86400000), // updated 1 day ago
       });
 
       const result = await getUserProfile("torvalds");
@@ -191,6 +196,74 @@ describe("Profile & Score Caching", () => {
       // GitHub and score calculation were NOT called
       expect(mocks.getUserData).not.toHaveBeenCalled();
       expect(mocks.calculateUserScore).not.toHaveBeenCalled();
+    });
+
+    test("Tier 2: evaluates staleness using GITHUB_USER_STALE_DAYS and updated_at instead of stale_after", async () => {
+      vi.stubEnv("GITHUB_USER_STALE_DAYS", "7");
+      mocks.cacheGet.mockResolvedValueOnce(null);
+
+      // Even if stale_after is in the future, updated_at is 8 days ago (> 7 days) -> stale!
+      mocks.getUserProfile.mockResolvedValueOnce({
+        username: "torvalds",
+        name: "Linus Torvalds",
+        avatar_url: "https://example.com/avatar.png",
+        location: "Finland",
+        country: "Finland",
+        repo_score: 92,
+        pr_score: 92,
+        contribution_score: 92,
+        final_score: 92,
+        scores: {
+          repoScore: 92,
+          prScore: 92,
+          contributionScore: 92,
+          finalScore: 92,
+          topRepos: [],
+          topPullRequests: [],
+          topCommunityContributions: [],
+        },
+        stale_after: new Date(Date.now() + 30 * 86_400_000),
+        updated_at: new Date(Date.now() - 8 * 86_400_000),
+      });
+
+      mocks.getUserData.mockResolvedValueOnce({
+        data: {
+          login: "torvalds",
+          name: "Linus Torvalds",
+          avatarUrl: "https://example.com/avatar.png",
+          location: "Finland",
+          repos: [],
+          pullRequests: [],
+          contributions: {
+            totalCommitContributions: 0,
+            totalPullRequestContributions: 0,
+            totalIssueContributions: 0,
+          },
+          issues: [],
+          discussions: [],
+        },
+        metrics: { duration: 10, errors: [] },
+      });
+
+      mocks.calculateUserScore.mockReturnValueOnce({
+        repoScore: 95,
+        prScore: 95,
+        contributionScore: 95,
+        finalScore: 95,
+        normalizedRepoScore: 95,
+        normalizedPRScore: 95,
+        normalizedContributionScore: 95,
+        normalizedFinalScore: 95,
+        topRepos: [],
+        topPullRequests: [],
+        topCommunityContributions: [],
+      });
+
+      const result = await getUserProfile("torvalds");
+
+      expect(mocks.getUserData).toHaveBeenCalledTimes(1);
+      expect(mocks.calculateUserScore).toHaveBeenCalledTimes(1);
+      expect(result.user.finalScore).toBe(95);
     });
   });
 });
