@@ -134,6 +134,13 @@ describe("calculate-leaderboard service optimizations", () => {
         username: "user1",
         reason: "Rate limit exceeded",
       });
+      expect(result.categorizedErrors).toHaveLength(1);
+      expect(result.categorizedErrors[0]).toMatchObject({
+        username: "user1",
+        part: "seed",
+        code: "RATE_LIMITED",
+        reason: "Rate limit exceeded",
+      });
     });
   });
 

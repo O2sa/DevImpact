@@ -22,6 +22,7 @@ import "dotenv/config";
 import { getDatabaseStore } from "@/lib/db";
 import { calculateLeaderboard } from "@/features/leaderboard/services";
 import { logger } from "@/lib/logger";
+import { createRunId, reportServerError } from "@/lib/observability";
 
 let activeCountrySlug: string | null = null;
 
@@ -36,9 +37,10 @@ process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
 
 async function main() {
   const overallStartTime = performance.now();
+  const runId = createRunId("cron");
   const workerVersion =
     process.env.DEVIMPACT_VERSION || process.env.GIT_COMMIT_SHA || "development";
-  logger.info("=== DevImpact Leaderboard Calculator Start ===");
+  logger.info("=== DevImpact Leaderboard Calculator Start ===", { runId, workerVersion });
   logger.info(`Version: ${workerVersion}`);
   logger.info(`DB:      ${(process.env.DATABASE_URL ?? "").slice(0, 40)}...`);
 
@@ -54,25 +56,37 @@ async function main() {
   }
 
   if (!next) {
-    logger.info("No countries to calculate. All are up-to-date or running.");
+    logger.info("No countries to calculate. All are up-to-date or running.", { runId });
     process.exit(0);
   }
 
   activeCountrySlug = next.slug;
 
-  logger.info(`Selected and claimed: ${next.title} (${next.slug})`);
+  logger.info(`Selected and claimed: ${next.title} (${next.slug})`, {
+    runId,
+    country: next.slug,
+  });
 
   try {
     // 3. Run the calculation (same function used by the API endpoint)
-    logger.info("Starting leaderboard calculation...");
+    logger.info("Starting leaderboard calculation...", { runId, country: next.slug });
     const result = await calculateLeaderboard(next.slug);
 
     // 4. Mark as done
     const errorCount = result._meta.errors;
-    const errorMessage = errorCount > 0 ? `${errorCount} users failed` : undefined;
+    const errorSummary = result._meta.errorSummary ?? {};
+    const summaryText = Object.entries(errorSummary)
+      .map(([code, count]) => `${code}:${count}`)
+      .join(", ");
+    const errorMessage =
+      errorCount > 0
+        ? summaryText
+          ? `${errorCount} users failed (${summaryText})`
+          : `${errorCount} users failed`
+        : undefined;
 
     await db.finishCalculation(next.slug, errorMessage);
-    logger.info(`Finished calculation for '${next.slug}'.`);
+    logger.info(`Finished calculation for '${next.slug}'.`, { runId, country: next.slug });
 
     // 5. Log detailed summary
     const overallDuration = (performance.now() - overallStartTime) / 1000;
@@ -82,27 +96,46 @@ async function main() {
       successfulFetches > 0 ? (totalFetchTime / successfulFetches / 1000).toFixed(2) : "N/A";
 
     logger.info("=== Calculation Summary ===", {
+      runId,
       country: next.title,
+      countrySlug: next.slug,
+      workerVersion,
       newUsers: result._meta.newUsers,
       skippedExisting: result._meta.skippedExisting,
       refreshedUsers: result._meta.refreshedUsers,
       totalInDb: result._meta.totalInDb,
       errors: errorCount,
+      errorSummary,
       failedUsernames: result._meta.failedUsernames,
       totalFetchTime: `${(totalFetchTime / 1000).toFixed(2)}s`,
       averageFetchTime: `${averageFetchTime}s`,
       overallDuration: `${overallDuration.toFixed(2)}s`,
     });
 
-    if (result._meta.userFetchErrors && result._meta.userFetchErrors.length > 0) {
-      logger.warn("Detailed user fetch errors:", { errors: result._meta.userFetchErrors });
+    if (result._meta.categorizedErrors && result._meta.categorizedErrors.length > 0) {
+      logger.warn("Detailed categorized user fetch errors:", {
+        runId,
+        countrySlug: next.slug,
+        errors: result._meta.categorizedErrors,
+      });
+    } else if (result._meta.userFetchErrors && result._meta.userFetchErrors.length > 0) {
+      logger.warn("Detailed user fetch errors:", {
+        runId,
+        countrySlug: next.slug,
+        errors: result._meta.userFetchErrors,
+      });
     }
 
     process.exit(0);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error(`FATAL: ${message}`);
-    await db.finishCalculation(next.slug, message);
+    const categorized = reportServerError(err, {
+      source: "cron",
+      routeOrJob: `cron:${next.slug}`,
+      runId,
+      target: { country: next.slug },
+      context: { workerVersion },
+    });
+    await db.finishCalculation(next.slug, `${categorized.code}: ${categorized.message}`);
     process.exit(1);
   }
 }

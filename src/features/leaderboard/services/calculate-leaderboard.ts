@@ -4,11 +4,19 @@ import { calculateUserScore } from "@/features/scoring";
 import { persistUserScores } from "@/features/developer/services";
 import { createCacheStore, getCacheConfigFromEnv } from "@/lib/cache";
 import { getDatabaseStore, type DatabaseStore } from "@/lib/db";
+import {
+  attachErrorStage,
+  classifyError,
+  classifyPartialFetchPart,
+  reportServerError,
+  summarizeCategorizedErrors,
+} from "@/lib/observability";
 import { getPositiveEnvInt, isUserDataFresh } from "@/utils/stale";
 import { getDisplayLimit } from "./display-limit";
 import { buildLeaderboardCacheKey, mapRowsToScoredLeaderboardEntries } from "./leaderboard-helpers";
 import type {
   CalculateLeaderboardResponse,
+  CategorizedCronUserError,
   LeaderboardMeta,
   LeaderboardResult,
   ScoredLeaderboardEntry as ScoredEntry,
@@ -84,21 +92,60 @@ export async function fetchCommittersFromTop(
   country: string,
 ): Promise<{ title: string; totalFromSource: number; users: LeaderboardSourceEntry[] }> {
   const url = getSourceUrl(country);
-  const res = await fetch(url, {
-    headers: { "User-Agent": "DevImpact-Bot" },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { "User-Agent": "DevImpact-Bot" },
+    });
+  } catch (err: unknown) {
+    throw attachErrorStage(err, "source_yaml");
+  }
   if (!res.ok) {
-    throw new Error(`Leaderboard source returned ${res.status} for "${country}"`);
+    throw attachErrorStage(
+      new Error(`Leaderboard source returned ${res.status} for "${country}"`),
+      "source_yaml",
+    );
   }
   const text = await res.text();
   const data = yaml.load(text) as LeaderboardSourceYaml;
   if (!data?.users) {
-    throw new Error(`Invalid or empty leaderboard source data for "${country}"`);
+    throw attachErrorStage(
+      new Error(`Invalid or empty leaderboard source data for "${country}"`),
+      "source_yaml",
+    );
   }
   return {
     title: data.title || country,
     totalFromSource: data.total_user_count ?? data.users.length,
     users: data.users,
+  };
+}
+
+type FetchMetricsEntry = {
+  username?: string;
+  duration: number;
+  errors: { part: string; reason: string }[];
+};
+
+function toCategorizedCronError(
+  error: unknown,
+  part: "seed" | "refresh",
+  username: string,
+): CategorizedCronUserError {
+  const classified = classifyError(error, {
+    source: "cron",
+    routeOrJob: part === "seed" ? "seedNewUsers" : "refreshStaleUsers",
+    target: { username },
+  });
+
+  return {
+    username,
+    part,
+    code: classified.code,
+    stage: classified.stage,
+    reason: classified.message,
+    ...(classified.pgCode ? { pgCode: classified.pgCode } : {}),
+    ...(classified.rateLimit ? { rateLimit: classified.rateLimit } : {}),
   };
 }
 
@@ -112,12 +159,14 @@ export async function seedNewUsers(
   newUsersCount: number;
   skippedExistingCount: number;
   errors: { username: string; reason: string }[];
-  fetchMetrics: { duration: number; errors: { part: string; reason: string }[] }[];
+  categorizedErrors: CategorizedCronUserError[];
+  fetchMetrics: FetchMetricsEntry[];
 }> {
   const errors: { username: string; reason: string }[] = [];
+  const categorizedErrors: CategorizedCronUserError[] = [];
   let newUsersCount = 0;
   let skippedExistingCount = 0;
-  const fetchMetrics: { duration: number; errors: { part: string; reason: string }[] }[] = [];
+  const fetchMetrics: FetchMetricsEntry[] = [];
 
   const usersToSeed = users.slice(0, seedLimit);
   const existingSet = await db.getExistingUsernames(usersToSeed.map((u) => u.login));
@@ -137,22 +186,25 @@ export async function seedNewUsers(
         cacheInRedis: false,
         withMetrics: true,
       });
-      fetchMetrics.push(metrics);
+      fetchMetrics.push({ ...metrics, username: user.login });
       const score = calculateUserScore(data, user.login);
 
       await persistUserScores({
         data,
         score,
         staleDays,
+        throwOnError: true,
       });
 
       newUsersCount += 1;
     } catch (e) {
-      errors.push({ username: user.login, reason: e instanceof Error ? e.message : String(e) });
+      const categorized = toCategorizedCronError(e, "seed", user.login);
+      categorizedErrors.push(categorized);
+      errors.push({ username: user.login, reason: categorized.reason });
     }
   });
 
-  return { newUsersCount, skippedExistingCount, errors, fetchMetrics };
+  return { newUsersCount, skippedExistingCount, errors, categorizedErrors, fetchMetrics };
 }
 
 export async function refreshStaleUsers(
@@ -164,11 +216,13 @@ export async function refreshStaleUsers(
 ): Promise<{
   refreshedCount: number;
   errors: { username: string; reason: string }[];
-  fetchMetrics: { duration: number; errors: { part: string; reason: string }[] }[];
+  categorizedErrors: CategorizedCronUserError[];
+  fetchMetrics: FetchMetricsEntry[];
 }> {
   const errors: { username: string; reason: string }[] = [];
+  const categorizedErrors: CategorizedCronUserError[] = [];
   let refreshedCount = 0;
-  const fetchMetrics: { duration: number; errors: { part: string; reason: string }[] }[] = [];
+  const fetchMetrics: FetchMetricsEntry[] = [];
 
   const topUsers = await db.getTopUsers(country, refreshLimit);
   const now = Date.now();
@@ -184,22 +238,25 @@ export async function refreshStaleUsers(
         cacheInRedis: false,
         withMetrics: true,
       });
-      fetchMetrics.push(metrics);
+      fetchMetrics.push({ ...metrics, username: row.username });
       const score = calculateUserScore(data, row.username);
 
       await persistUserScores({
         data,
         score,
         staleDays,
+        throwOnError: true,
       });
 
       refreshedCount += 1;
     } catch (e) {
-      errors.push({ username: row.username, reason: e instanceof Error ? e.message : String(e) });
+      const categorized = toCategorizedCronError(e, "refresh", row.username);
+      categorizedErrors.push(categorized);
+      errors.push({ username: row.username, reason: categorized.reason });
     }
   });
 
-  return { refreshedCount, errors, fetchMetrics };
+  return { refreshedCount, errors, categorizedErrors, fetchMetrics };
 }
 
 export async function buildLeaderboardResult(
@@ -238,8 +295,13 @@ export async function invalidateLeaderboardCache(country: string): Promise<void>
       const cacheKey = buildLeaderboardCacheKey(country, cacheConfig.namespace);
       await cacheStore.del(cacheKey);
     }
-  } catch {
-    console.warn("Failed to invalidate leaderboard cache");
+  } catch (cacheError: unknown) {
+    reportServerError(cacheError, {
+      source: "cache",
+      stage: "cache_write",
+      routeOrJob: "invalidateLeaderboardCache",
+      target: { country },
+    });
   }
 }
 
@@ -288,17 +350,42 @@ export async function calculateLeaderboard(
   meta.successfulFetches = allFetchMetrics.filter((m) => m.errors.length === 0).length;
 
   const userFetchErrors: LeaderboardMeta["userFetchErrors"] = [];
-  seedResult.errors.forEach((e) =>
-    userFetchErrors.push({ username: e.username, errors: [{ part: "seed", reason: e.reason }] }),
+  const categorizedErrors: CategorizedCronUserError[] = [
+    ...seedResult.categorizedErrors,
+    ...refreshResult.categorizedErrors,
+  ];
+
+  seedResult.categorizedErrors.forEach((e) =>
+    userFetchErrors.push({
+      username: e.username,
+      errors: [{ part: `${e.part}:${e.code}:${e.stage}`, reason: e.reason }],
+    }),
   );
-  refreshResult.errors.forEach((e) =>
-    userFetchErrors.push({ username: e.username, errors: [{ part: "refresh", reason: e.reason }] }),
+  refreshResult.categorizedErrors.forEach((e) =>
+    userFetchErrors.push({
+      username: e.username,
+      errors: [{ part: `${e.part}:${e.code}:${e.stage}`, reason: e.reason }],
+    }),
   );
-  allFetchMetrics.forEach((m, i) => {
-    if (m.errors.length > 0)
-      userFetchErrors.push({ username: allErrors[i] ?? "unknown", errors: m.errors });
+  allFetchMetrics.forEach((m) => {
+    if (m.errors.length > 0) {
+      const username = m.username ?? "unknown";
+      userFetchErrors.push({ username, errors: m.errors });
+      for (const partial of m.errors) {
+        const { code, stage } = classifyPartialFetchPart(partial.part);
+        categorizedErrors.push({
+          username,
+          part: partial.part,
+          code,
+          stage,
+          reason: partial.reason,
+        });
+      }
+    }
   });
   meta.userFetchErrors = userFetchErrors;
+  meta.categorizedErrors = categorizedErrors;
+  meta.errorSummary = summarizeCategorizedErrors(categorizedErrors);
 
   // 4. Invalidate Redis cache
   await invalidateLeaderboardCache(country);

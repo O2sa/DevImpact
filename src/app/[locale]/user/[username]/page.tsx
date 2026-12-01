@@ -7,6 +7,7 @@ import {
   buildUserProfileSchema,
   buildUserBreadcrumbSchema,
 } from "@/features/developer/services";
+import { reportServerError } from "@/lib/observability";
 import { toAbsoluteUrl } from "@/lib/seo";
 
 const getCachedUserProfile = cache(async (username: string) => {
@@ -99,6 +100,14 @@ export default async function UserProfilePage({ params, searchParams }: Props) {
     profileData = await getCachedUserProfile(cleanUsername);
   } catch (err: unknown) {
     fetchErrorMessage = err instanceof Error ? err.message : "Failed to load user profile";
+    reportServerError(err, {
+      source: "ssr",
+      routeOrJob: "/[locale]/user/[username]",
+      target: { username: cleanUsername },
+      context: {
+        ...(countryParam ? { countryParam } : {}),
+      },
+    });
   }
 
   if (!profileData || fetchErrorMessage) {

@@ -24,7 +24,9 @@ export type SafeApiError = {
   rateLimit?: SafeApiRateLimit;
 };
 
-export type ClientSafeError = Pick<SafeApiError, "code" | "message" | "targetUsernames">;
+export type ClientSafeError = Pick<SafeApiError, "code" | "message" | "targetUsernames"> & {
+  requestId?: string;
+};
 
 export type ApiResponse<T = unknown> = {
   success: boolean;
