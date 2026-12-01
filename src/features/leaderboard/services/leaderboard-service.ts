@@ -1,5 +1,6 @@
 import { createCacheStore, getCacheConfigFromEnv } from "@/lib/cache";
 import { getDatabaseStore } from "@/lib/db";
+import { reportServerError } from "@/lib/observability";
 import type { LeaderboardResult, ScoredLeaderboardEntry } from "../types";
 import { getDisplayLimit, isWorldwideSlug } from "./display-limit";
 import { buildLeaderboardCacheKey, mapRowsToScoredLeaderboardEntries } from "./leaderboard-helpers";
@@ -24,11 +25,15 @@ function getCachedLeaderboard(
   };
 }
 
-export async function getLeaderboardResult(country: string): Promise<LeaderboardResult> {
+export async function getLeaderboardResult(
+  country: string,
+  options?: { requestId?: string },
+): Promise<LeaderboardResult> {
   const displayLimit = getDisplayLimit(country);
   const title = getLeaderboardTitle(country);
   const cacheConfig = getCacheConfigFromEnv();
   const cacheStore = createCacheStore(cacheConfig);
+  const requestId = options?.requestId;
 
   if (cacheStore.enabled) {
     try {
@@ -40,8 +45,14 @@ export async function getLeaderboardResult(country: string): Promise<Leaderboard
           return cachedLeaderboard;
         }
       }
-    } catch {
-      console.warn("Failed to read leaderboard from cache");
+    } catch (cacheError: unknown) {
+      reportServerError(cacheError, {
+        source: "cache",
+        stage: "cache_read",
+        routeOrJob: "getLeaderboardResult",
+        requestId,
+        target: { country },
+      });
     }
   }
 
@@ -75,19 +86,32 @@ export async function getLeaderboardResult(country: string): Promise<Leaderboard
       try {
         const cacheKey = buildLeaderboardCacheKey(country, cacheConfig.namespace);
         await cacheStore.set(cacheKey, result, cacheConfig.ttlSeconds);
-      } catch {
+      } catch (cacheWriteError: unknown) {
         // Cache write failures should not block the page/API response.
+        reportServerError(cacheWriteError, {
+          source: "cache",
+          stage: "cache_write",
+          routeOrJob: "getLeaderboardResult",
+          requestId,
+          target: { country },
+        });
       }
     }
 
     return result;
   } catch (err: unknown) {
-    console.warn("Leaderboard database query error:", err);
+    const categorized = reportServerError(err, {
+      source: "db",
+      stage: "db_query",
+      routeOrJob: "getLeaderboardResult",
+      requestId,
+      target: { country },
+    });
     return {
       title,
       totalFromSource: 0,
       scored: [],
-      errors: [err instanceof Error ? err.message : "Database unavailable"],
+      errors: [`${categorized.code}: ${categorized.message}`],
     };
   }
 }

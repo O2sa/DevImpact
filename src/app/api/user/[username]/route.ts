@@ -1,18 +1,20 @@
 import { NextResponse } from "next/server";
 import { getUserProfile } from "@/features/developer/services";
 import { formatApiErrorResponse, parseSelectedLanguagesFromSearchParams } from "@/lib/api";
+import { createRequestId, reportServerError } from "@/lib/observability";
 import { cleanGitHubUsername } from "@/utils";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request, { params }: { params: Promise<{ username: string }> }) {
+  const requestId = createRequestId(request);
   const { username } = await params;
   const trimmed = cleanGitHubUsername(username ?? "");
 
   if (!trimmed) {
     return NextResponse.json(
       { success: false, error: "Username parameter is required" },
-      { status: 400 },
+      { status: 400, headers: { "X-Request-Id": requestId } },
     );
   }
 
@@ -30,7 +32,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ user
       },
     );
   } catch (error: unknown) {
-    console.error("User profile fetch error:", error);
-    return formatApiErrorResponse(error);
+    reportServerError(error, {
+      source: "api",
+      routeOrJob: "/api/user/[username]",
+      requestId,
+      target: { username: trimmed },
+      context: {
+        ...(selectedLanguages.length > 0 ? { selectedLanguages } : {}),
+      },
+    });
+    return formatApiErrorResponse(error, { requestId });
   }
 }

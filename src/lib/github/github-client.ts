@@ -4,6 +4,7 @@ import {
   type CacheConfig,
   type CacheStore,
 } from "@/lib/cache";
+import { attachErrorStage, reportServerError } from "@/lib/observability";
 import { getGitHubUserStaleDays, isUserDataFresh } from "@/utils/stale";
 import { GitHubGraphQLClient } from "./github-graphql-client";
 import type { DiscussionNode, GitHubUserData, IssueNode, PullRequestNode, RepoNode } from "./types";
@@ -477,15 +478,15 @@ async function fetchUserDataFromGitHub(
   }
 
   if (userResult.status === "rejected") {
-    throw userResult.reason;
+    throw attachErrorStage(userResult.reason, "user_profile");
   }
 
   if (prResult.status === "rejected") {
-    throw prResult.reason;
+    throw attachErrorStage(prResult.reason, "pull_requests");
   }
 
   if (!userResult.value.user) {
-    throw new Error("User not found");
+    throw attachErrorStage(new Error("User not found"), "user_profile");
   }
 
   const user = userResult.value.user;
@@ -677,8 +678,14 @@ export async function getUserData(
         // Stale — delete and fall through
         await cacheStoreSingleton.del?.(cacheKey);
       }
-    } catch {
+    } catch (cacheError: unknown) {
       // Non-fatal: continue to DB
+      reportServerError(cacheError, {
+        source: "cache",
+        stage: "cache_read",
+        routeOrJob: "getUserData",
+        target: { username: normalizedUsername },
+      });
     }
   }
 
@@ -704,8 +711,14 @@ export async function getUserData(
                 : new Date().toISOString(),
             };
             await cacheStoreSingleton.set(cacheKey, entry, cacheConfigSingleton.ttlSeconds);
-          } catch {
+          } catch (cacheWriteError: unknown) {
             // Non-fatal: cache write failure
+            reportServerError(cacheWriteError, {
+              source: "cache",
+              stage: "cache_write",
+              routeOrJob: "getUserData",
+              target: { username: normalizedUsername },
+            });
           }
         }
         const userData = row.raw_data as GitHubUserData;
@@ -715,8 +728,14 @@ export async function getUserData(
       }
       staleFallback = row.raw_data as GitHubUserData;
     }
-  } catch {
+  } catch (dbError: unknown) {
     // Non-fatal: DB failure, fall through to GitHub API
+    reportServerError(dbError, {
+      source: "db",
+      stage: "db_read",
+      routeOrJob: "getUserData",
+      target: { username: normalizedUsername },
+    });
   }
 
   // ── 3. Fetch from GitHub API ──────────────────────────────────────────
@@ -728,13 +747,13 @@ export async function getUserData(
     metrics = result.metrics;
   } catch (error: unknown) {
     if (staleFallback) {
-      console.warn(
-        "Failed to refresh data from GitHub, falling back to existing database record:",
-        {
-          username: normalizedUsername,
-          error,
-        },
-      );
+      reportServerError(error, {
+        source: "github",
+        routeOrJob: "getUserData:staleFallback",
+        severity: "warn",
+        target: { username: normalizedUsername },
+        context: { fallbackUsed: true },
+      });
       return withMetrics
         ? {
             data: staleFallback,
@@ -764,8 +783,14 @@ export async function getUserData(
           fetchedAt: new Date().toISOString(),
         };
         await cacheStoreSingleton.set(cacheKey, entry, cacheConfigSingleton.ttlSeconds);
-      } catch {
+      } catch (cacheWriteError: unknown) {
         // Non-fatal
+        reportServerError(cacheWriteError, {
+          source: "cache",
+          stage: "cache_write",
+          routeOrJob: "getUserData",
+          target: { username: normalizedUsername },
+        });
       }
     } else {
       // Delete stale cache entry (leaderboard calculation path)
@@ -774,8 +799,14 @@ export async function getUserData(
         await cacheStoreSingleton.del(
           `${cacheConfigSingleton.namespace}:profile:${normalizedUsername.toLowerCase()}`,
         );
-      } catch {
+      } catch (cacheDelError: unknown) {
         // Non-fatal
+        reportServerError(cacheDelError, {
+          source: "cache",
+          stage: "cache_write",
+          routeOrJob: "getUserData:cacheInvalidate",
+          target: { username: normalizedUsername },
+        });
       }
     }
   }

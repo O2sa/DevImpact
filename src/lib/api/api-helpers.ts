@@ -22,11 +22,12 @@ export function toApiErrorStatus(code: ReturnType<typeof toSafeApiError>["code"]
   }
 }
 
-export function toClientSafeError(error: SafeApiError): ClientSafeError {
+export function toClientSafeError(error: SafeApiError, requestId?: string): ClientSafeError {
   return {
     code: error.code,
     message: error.message,
     targetUsernames: error.targetUsernames,
+    ...(requestId ? { requestId } : {}),
   };
 }
 
@@ -46,7 +47,10 @@ export function parseSelectedLanguagesFromSearchParams(searchParams: URLSearchPa
  * Translates UserFetchError and generic exceptions
  * into structured ClientSafeError responses with proper HTTP status codes.
  */
-export function formatApiErrorResponse(error: unknown): NextResponse {
+export function formatApiErrorResponse(
+  error: unknown,
+  options?: { requestId?: string },
+): NextResponse {
   let safeError: SafeApiError;
 
   const isFetchError =
@@ -79,7 +83,8 @@ export function formatApiErrorResponse(error: unknown): NextResponse {
         : toSafeApiError(error);
   }
 
-  const clientSafeError = toClientSafeError(safeError);
+  const requestId = options?.requestId;
+  const clientSafeError = toClientSafeError(safeError, requestId);
 
   return NextResponse.json(
     {
@@ -87,6 +92,9 @@ export function formatApiErrorResponse(error: unknown): NextResponse {
       error: clientSafeError.message,
       errorDetails: clientSafeError,
     },
-    { status: toApiErrorStatus(safeError.code) },
+    {
+      status: toApiErrorStatus(safeError.code),
+      ...(requestId ? { headers: { "X-Request-Id": requestId } } : {}),
+    },
   );
 }

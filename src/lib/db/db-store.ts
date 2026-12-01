@@ -1,5 +1,6 @@
 import { Pool, PoolConfig } from "pg";
 import countries from "@/data/countries.json";
+import { reportServerError } from "@/lib/observability";
 import { getGitHubUserStaleDays } from "@/utils/stale";
 import type { GitHubUserData } from "@/lib/github";
 import type { CalculateUserScoreResult } from "@/features/scoring";
@@ -107,7 +108,11 @@ function getPool(): Pool {
     globalState.__devimpactDbPool = new Pool(getPoolConfig());
 
     globalState.__devimpactDbPool.on("error", (err) => {
-      console.error("Unexpected database pool error:", err);
+      reportServerError(err, {
+        source: "db",
+        stage: "db_pool",
+        routeOrJob: "pg-pool",
+      });
     });
   }
 

@@ -1,6 +1,7 @@
-import { getUserData } from "@/lib/github";
+import { getUserData, type UserFetchMetrics } from "@/lib/github";
 import { calculateUserScore, type CalculateUserScoreResult } from "@/features/scoring";
 import { scheduleBackground } from "@/lib/background";
+import { reportPartialFetchWarnings, reportServerError } from "@/lib/observability";
 import { isUserDataFresh } from "@/utils/stale";
 import { persistUserScores } from "./user-persistence";
 import { getCachedProfile, setCachedProfile } from "./profile-cache";
@@ -34,8 +35,14 @@ export async function getUserProfile(
     if (cached) {
       return cached;
     }
-  } catch {
+  } catch (cacheError: unknown) {
     // Non-fatal: continue to DB / fresh calculation
+    reportServerError(cacheError, {
+      source: "cache",
+      stage: "cache_read",
+      routeOrJob: "getUserProfile",
+      target: { username: normalizedUsername },
+    });
   }
 
   // ── 2. Check PostgreSQL Pre-calculated Scores (Tier 2 for Canonical) ──
@@ -83,21 +90,37 @@ export async function getUserProfile(
           return profile;
         }
       }
-    } catch {
+    } catch (dbError: unknown) {
       // Non-fatal: fall through to full calculation
+      reportServerError(dbError, {
+        source: "db",
+        stage: "db_read",
+        routeOrJob: "getUserProfile",
+        target: { username: normalizedUsername },
+      });
     }
   }
 
   // ── 3. Fallback: Fetch raw GitHub data & compute score ──────────────
   let data: GitHubUserData;
+  let fetchMetrics: UserFetchMetrics | undefined;
   try {
-    const { data: userData } = await getUserData(normalizedUsername, {
+    const { data: userData, metrics } = await getUserData(normalizedUsername, {
       cacheInRedis: true,
       withMetrics: true,
     });
     data = userData;
+    fetchMetrics = metrics;
   } catch (error: unknown) {
     throw new UserFetchError(normalizedUsername, error);
+  }
+
+  if (fetchMetrics?.errors?.length) {
+    reportPartialFetchWarnings(fetchMetrics.errors, {
+      source: "github",
+      routeOrJob: "getUserProfile",
+      target: { username: normalizedUsername },
+    });
   }
 
   const score = calculateUserScore(

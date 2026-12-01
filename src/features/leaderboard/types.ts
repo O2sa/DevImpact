@@ -1,3 +1,5 @@
+import type { CategorizedErrorCode, CategorizedRateLimit, ErrorStage } from "@/lib/observability";
+
 export type CountryInfo = {
   slug: string;
   title: string;
@@ -23,6 +25,16 @@ export type LeaderboardResult = {
   errors: string[];
 };
 
+export type CategorizedCronUserError = {
+  username: string;
+  part: string;
+  code: CategorizedErrorCode;
+  stage: ErrorStage;
+  reason: string;
+  pgCode?: string;
+  rateLimit?: CategorizedRateLimit;
+};
+
 export type LeaderboardMeta = {
   newUsers: number;
   refreshedUsers: number;
@@ -33,6 +45,8 @@ export type LeaderboardMeta = {
   totalFetchTime?: number;
   successfulFetches?: number;
   userFetchErrors?: { username: string; errors: { part: string; reason: string }[] }[];
+  categorizedErrors?: CategorizedCronUserError[];
+  errorSummary?: Record<string, number>;
 };
 
 export type CalculateLeaderboardResponse = LeaderboardResult & {

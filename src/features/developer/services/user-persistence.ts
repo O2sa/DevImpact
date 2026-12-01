@@ -1,6 +1,7 @@
 import { calculateUserScore, type CalculateUserScoreResult } from "@/features/scoring";
 import { getDatabaseStore } from "@/lib/db";
 import { detectCountry } from "@/lib/geo";
+import { attachErrorStage, reportServerError } from "@/lib/observability";
 import { getGitHubUserStaleDays } from "@/utils/stale";
 import type { GitHubUserData } from "@/lib/github";
 
@@ -10,6 +11,7 @@ export type PersistUserOptions = {
   selectedLanguages?: string[];
   explicitCountry?: string | null;
   staleDays?: number;
+  throwOnError?: boolean;
 };
 
 /**
@@ -25,6 +27,7 @@ export async function persistUserScores({
   selectedLanguages = [],
   explicitCountry,
   staleDays,
+  throwOnError = false,
 }: PersistUserOptions): Promise<void> {
   if (!process.env.DATABASE_URL?.trim()) {
     return;
@@ -54,9 +57,18 @@ export async function persistUserScores({
       staleDays: resolvedStaleDays,
     });
   } catch (err: unknown) {
-    console.warn("Failed to persist user score:", {
-      username: data.login,
-      error: err,
+    const stagedError = attachErrorStage(err, "db_write");
+    if (throwOnError) {
+      throw stagedError;
+    }
+    reportServerError(stagedError, {
+      source: "db",
+      stage: "db_write",
+      routeOrJob: "persistUserScores",
+      target: {
+        username: data.login,
+        ...(country ? { country } : {}),
+      },
     });
   }
 }
