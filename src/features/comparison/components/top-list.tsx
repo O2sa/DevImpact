@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import type { Route } from "next";
 import { ExternalLink, GitPullRequest, MessageSquare, Star } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, Link } from "@/components/ui";
 import type { UserResult } from "@/features/developer";
 import {
   RepoCardItem,

@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { Route } from "next";
 import { useClipboardCopy } from "@/hooks";
@@ -26,6 +25,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Link,
   Progress,
 } from "@/components/ui";
 import {

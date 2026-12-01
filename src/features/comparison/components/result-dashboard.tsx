@@ -1,13 +1,12 @@
 "use client";
 
 import { useMemo, useState, useRef } from "react";
-import Link from "next/link";
 import type { Route } from "next";
 import { Check, Copy, ExternalLink, Trophy, Share2, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useClipboardCopy } from "@/hooks";
 import dynamic from "next/dynamic";
-import { Avatar } from "@/components/ui";
+import { Avatar, Button, Card, CardContent, CardHeader, CardTitle, Link } from "@/components/ui";
 
 const ComparisonChart = dynamic(
   () => import("./comparison-chart").then((mod) => mod.ComparisonChart),
@@ -21,7 +20,6 @@ const ComparisonChart = dynamic(
 import { TopList } from "./top-list";
 import { InsightsList } from "./insights-list";
 import { ScoreCard } from "@/components/cards";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 import { getSignalMetricEntries, type UserResult } from "@/features/developer";
 import { useTranslation } from "@/components/providers";
 import { formatComparisonToMarkdown } from "../services/format-comparison-to-markdown";

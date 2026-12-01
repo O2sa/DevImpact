@@ -1,8 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { ArrowLeft, Search, Trophy } from "lucide-react";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Link,
+} from "@/components/ui";
 import { useTranslation } from "@/components/providers";
 
 type Props = {

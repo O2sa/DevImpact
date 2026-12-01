@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { LeaderboardTable } from "./leaderboard-table";
 import { Button } from "@/components/ui/button";
+import { Link } from "@/components/ui/link";
 import { useTranslation } from "@/components/providers/language-provider";
 import type { LeaderboardResult } from "../types";
 

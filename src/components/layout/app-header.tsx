@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { Trophy } from "lucide-react";
+import { Link } from "@/components/ui/link";
 import { BrandLogo } from "./brand-logo";
 import { LanguageSwitcher } from "@/components/providers/language-switcher";
 import { ThemeToggle } from "@/components/providers/theme-toggle";

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import Link from "next/link";
 import type { Route } from "next";
 import {
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Link,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -357,7 +357,7 @@ export function LeaderboardTable({
 
                           return (
                             <div className="flex items-center gap-2">
-                              <Link href={profileUrl} prefetch={false}>
+                              <Link href={profileUrl}>
                                 <Avatar
                                   src={user.avatarUrl}
                                   alt={user.name || user.username}
@@ -369,7 +369,6 @@ export function LeaderboardTable({
                                 <div className="flex items-center gap-1.5">
                                   <Link
                                     href={profileUrl}
-                                    prefetch={false}
                                     className="truncate font-semibold text-primary hover:underline"
                                   >
                                     {user.name || user.username}
