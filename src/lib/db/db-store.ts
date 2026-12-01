@@ -1,5 +1,6 @@
 import { Pool, PoolConfig } from "pg";
 import countries from "@/data/countries.json";
+import { getGitHubUserStaleDays } from "@/utils/stale";
 import type { GitHubUserData } from "@/lib/github";
 import type { CalculateUserScoreResult } from "@/features/scoring";
 
@@ -47,9 +48,13 @@ export type UserProfileRow = Pick<
   | "contribution_score"
   | "final_score"
   | "stale_after"
+  | "updated_at"
 >;
 
-export type TopStaleUserRow = Pick<GitHubUserRow, "username" | "stale_after" | "final_score">;
+export type TopStaleUserRow = Pick<
+  GitHubUserRow,
+  "username" | "stale_after" | "updated_at" | "final_score"
+>;
 
 export type UpsertUserParams<TRaw = GitHubUserData, TScores = CalculateUserScoreResult> = {
   username: string;
@@ -303,7 +308,7 @@ export class DatabaseStore {
       `SELECT
         username, name, avatar_url, location, country,
         scores, repo_score, pr_score, contribution_score, final_score,
-        stale_after
+        stale_after, updated_at
        FROM github_users
        WHERE LOWER(username) = LOWER($1)`,
       [username],
@@ -381,13 +386,14 @@ export class DatabaseStore {
    */
   async getTopStaleUsers(country: string, limit: number = 500): Promise<TopStaleUserRow[]> {
     const client = getPool();
+    const staleDays = getGitHubUserStaleDays();
     const result = await client.query(
-      `SELECT username, stale_after, final_score
+      `SELECT username, stale_after, updated_at, final_score
        FROM github_users
-       WHERE country = $1 AND stale_after < NOW()
+       WHERE country = $1 AND updated_at < NOW() - ($2 || ' days')::INTERVAL
        ORDER BY final_score DESC
-       LIMIT $2`,
-      [country, limit],
+       LIMIT $3`,
+      [country, staleDays, limit],
     );
     return result.rows;
   }
@@ -399,7 +405,7 @@ export class DatabaseStore {
   async getTopUsers(country: string, limit: number = 500): Promise<TopStaleUserRow[]> {
     const client = getPool();
     const result = await client.query(
-      `SELECT username, stale_after, final_score
+      `SELECT username, stale_after, updated_at, final_score
        FROM github_users
        WHERE country = $1
        ORDER BY final_score DESC

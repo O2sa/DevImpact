@@ -1,6 +1,7 @@
 import { getUserData } from "@/lib/github";
 import { calculateUserScore, type CalculateUserScoreResult } from "@/features/scoring";
 import { scheduleBackground } from "@/lib/background";
+import { isUserDataFresh } from "@/utils/stale";
 import { persistUserScores } from "./user-persistence";
 import { getCachedProfile, setCachedProfile } from "./profile-cache";
 import type { UserProfileResponse, UserResult } from "../types";
@@ -46,7 +47,7 @@ export async function getUserProfile(
       if (typeof db.getUserProfile === "function") {
         const row = await db.getUserProfile(normalizedUsername);
 
-        if (row && row.scores && row.stale_after > new Date()) {
+        if (row && row.scores && isUserDataFresh(row.updated_at)) {
           const scores = row.scores as CalculateUserScoreResult;
           const profile: UserProfileResponse = {
             user: {

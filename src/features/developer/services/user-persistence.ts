@@ -1,6 +1,7 @@
 import { calculateUserScore, type CalculateUserScoreResult } from "@/features/scoring";
 import { getDatabaseStore } from "@/lib/db";
 import { detectCountry } from "@/lib/geo";
+import { getGitHubUserStaleDays } from "@/utils/stale";
 import type { GitHubUserData } from "@/lib/github";
 
 export type PersistUserOptions = {
@@ -30,7 +31,7 @@ export async function persistUserScores({
   }
 
   const country = explicitCountry !== undefined ? explicitCountry : detectCountry(data.location);
-  const resolvedStaleDays = staleDays ?? parseInt(process.env.GITHUB_USER_STALE_DAYS ?? "14", 10);
+  const resolvedStaleDays = staleDays ?? getGitHubUserStaleDays();
 
   // Compute canonical unfiltered score if languages were selected or score was omitted
   const canonicalScore =

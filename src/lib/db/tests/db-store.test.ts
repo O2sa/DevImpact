@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mockQuery = vi.fn();
 
@@ -92,5 +92,41 @@ describe("DatabaseStore.getNextCountryToCalculate", () => {
     const claimQuery = mockQuery.mock.calls[1][0];
     expect(claimQuery).toContain("FOR UPDATE SKIP LOCKED");
     expect(claimQuery).toContain("SET status = 'running'");
+  });
+});
+
+describe("DatabaseStore stale user queries", () => {
+  let store: DatabaseStore;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store = new DatabaseStore();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("getUserProfile selects updated_at for runtime staleness checks", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+    await store.getUserProfile("torvalds");
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("updated_at");
+    expect(params).toEqual(["torvalds"]);
+  });
+
+  test("getTopStaleUsers filters by updated_at and GITHUB_USER_STALE_DAYS", async () => {
+    vi.stubEnv("GITHUB_USER_STALE_DAYS", "7");
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+    await store.getTopStaleUsers("sweden", 50);
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("updated_at < NOW() - ($2 || ' days')::INTERVAL");
+    expect(params).toEqual(["sweden", 7, 50]);
   });
 });

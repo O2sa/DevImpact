@@ -4,6 +4,7 @@ import {
   type CacheConfig,
   type CacheStore,
 } from "@/lib/cache";
+import { getGitHubUserStaleDays, isUserDataFresh } from "@/utils/stale";
 import { GitHubGraphQLClient } from "./github-graphql-client";
 import type { DiscussionNode, GitHubUserData, IssueNode, PullRequestNode, RepoNode } from "./types";
 
@@ -627,20 +628,13 @@ function buildUserCacheKey(username: string): string {
   return buildGitHubUserCacheKey(username, cacheConfigSingleton.namespace);
 }
 
-function getStaleDays(): number {
-  const raw = process.env.GITHUB_USER_STALE_DAYS?.trim();
-  if (!raw) return 14;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 14;
-}
-
 /**
  * Unified function to get GitHub user data.
  *
  * Flow:
  * 1. If cacheInRedis: check Redis → HIT + fresh → return
  * 2. Check PostgreSQL
- *    → HIT + fresh (stale_after > now) → return (optionally warm Redis)
+ *    → HIT + fresh (updated_at within GITHUB_USER_STALE_DAYS) → return (optionally warm Redis)
  *    → HIT + stale OR MISS → fetch from GitHub → upsert DB → return
  * 3. If !cacheInRedis and data was refreshed: delete stale Redis key
  *
@@ -666,7 +660,7 @@ export async function getUserData(
 
   const cacheInRedis = options?.cacheInRedis ?? true;
   const withMetrics = options?.withMetrics ?? false;
-  const staleDays = getStaleDays();
+  const staleDays = getGitHubUserStaleDays();
 
   // ── 1. Check Redis (if enabled) ───────────────────────────────────────
   if (cacheInRedis && cacheStoreSingleton.enabled) {
@@ -674,11 +668,7 @@ export async function getUserData(
       const cacheKey = buildUserCacheKey(normalizedUsername);
       const cached = await cacheStoreSingleton.get<CachedUserEntry>(cacheKey);
       if (cached) {
-        const now = Date.now();
-        const fetchedAt = new Date(cached.fetchedAt).getTime();
-        const ageDays = (now - fetchedAt) / 86_400_000;
-
-        if (ageDays < staleDays) {
+        if (isUserDataFresh(cached.fetchedAt, staleDays)) {
           return withMetrics
             ? { data: cached.data, metrics: { duration: 0, errors: [] } } // No metrics for cached data
             : cached.data;
@@ -700,15 +690,18 @@ export async function getUserData(
 
     const row = await db.getUser(normalizedUsername);
     if (row) {
-      const isFresh = row.stale_after > new Date();
+      const isFresh = isUserDataFresh(row.updated_at, staleDays);
       if (isFresh) {
         // DB has fresh data — warm Redis if enabled and return
         if (cacheInRedis && cacheStoreSingleton.enabled) {
           try {
             const cacheKey = buildUserCacheKey(normalizedUsername);
+            const updatedAtMs = row.updated_at ? new Date(row.updated_at).getTime() : NaN;
             const entry: CachedUserEntry = {
               data: row.raw_data as GitHubUserData,
-              fetchedAt: new Date().toISOString(),
+              fetchedAt: Number.isFinite(updatedAtMs)
+                ? new Date(updatedAtMs).toISOString()
+                : new Date().toISOString(),
             };
             await cacheStoreSingleton.set(cacheKey, entry, cacheConfigSingleton.ttlSeconds);
           } catch {
