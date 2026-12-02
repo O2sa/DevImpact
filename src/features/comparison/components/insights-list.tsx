@@ -27,6 +27,21 @@ function getDisplayName(user?: UserResult, fallback?: string): string {
   return normalizedName || user.username;
 }
 
+function pickScoreLeader(
+  user1: UserResult,
+  user2: UserResult,
+  scoreOf: (user: UserResult) => number,
+): UserResult | null {
+  const score1 = scoreOf(user1);
+  const score2 = scoreOf(user2);
+
+  if (score1 === score2) {
+    return null;
+  }
+
+  return score1 > score2 ? user1 : user2;
+}
+
 export function InsightsList({ insights, user1, user2, user1Name, user2Name }: Props) {
   const { t } = useTranslation();
 
@@ -37,49 +52,50 @@ export function InsightsList({ insights, user1, user2, user1Name, user2Name }: P
   const firstName = getDisplayName(user1, user1Name);
   const secondName = getDisplayName(user2, user2Name);
 
-  const finalLeader = user1.finalScore >= user2.finalScore ? user1 : user2;
-  const finalFollower = finalLeader.username === user1.username ? user2 : user1;
-  const finalLeaderName = getDisplayName(finalLeader);
-  const finalFollowerName = getDisplayName(finalFollower);
+  const finalLeader = pickScoreLeader(user1, user2, (user) => user.finalScore);
+  const finalFollower =
+    finalLeader == null ? null : finalLeader.username === user1.username ? user2 : user1;
+  const finalLeaderName = getDisplayName(finalLeader ?? undefined);
+  const finalFollowerName = getDisplayName(finalFollower ?? undefined);
   const finalDiff = Math.abs(user1.finalScore - user2.finalScore);
 
-  const repoLeader = user1.repoScore >= user2.repoScore ? user1 : user2;
-  const prLeader = user1.prScore >= user2.prScore ? user1 : user2;
-  const contributionLeader = user1.contributionScore >= user2.contributionScore ? user1 : user2;
+  const repoLeader = pickScoreLeader(user1, user2, (user) => user.repoScore);
+  const prLeader = pickScoreLeader(user1, user2, (user) => user.prScore);
+  const contributionLeader = pickScoreLeader(user1, user2, (user) => user.contributionScore);
 
   const user1Strengths: string[] = [];
   const user2Strengths: string[] = [];
 
-  if (repoLeader.username === user1.username) {
+  if (repoLeader?.username === user1.username) {
     user1Strengths.push(t("insights.strength.repo"));
-  } else {
+  } else if (repoLeader?.username === user2.username) {
     user2Strengths.push(t("insights.strength.repo"));
   }
 
-  if (prLeader.username === user1.username) {
+  if (prLeader?.username === user1.username) {
     user1Strengths.push(t("insights.strength.pr"));
-  } else {
+  } else if (prLeader?.username === user2.username) {
     user2Strengths.push(t("insights.strength.pr"));
   }
 
-  if (contributionLeader.username === user1.username) {
+  if (contributionLeader?.username === user1.username) {
     user1Strengths.push(t("insights.strength.contribution"));
-  } else {
+  } else if (contributionLeader?.username === user2.username) {
     user2Strengths.push(t("insights.strength.contribution"));
   }
 
   const buildRecommendations = (target: UserResult): string[] => {
     const recommendations: string[] = [];
 
-    if (target.repoScore < repoLeader.repoScore) {
+    if (repoLeader && target.repoScore < repoLeader.repoScore) {
       recommendations.push(t("insights.recommendation.repo"));
     }
 
-    if (target.prScore < prLeader.prScore) {
+    if (prLeader && target.prScore < prLeader.prScore) {
       recommendations.push(t("insights.recommendation.pr"));
     }
 
-    if (target.contributionScore < contributionLeader.contributionScore) {
+    if (contributionLeader && target.contributionScore < contributionLeader.contributionScore) {
       recommendations.push(t("insights.recommendation.contribution"));
     }
 
@@ -105,11 +121,13 @@ export function InsightsList({ insights, user1, user2, user1Name, user2Name }: P
         <section>
           <h4 className="font-semibold">{t("insights.summary")}</h4>
           <p className="mt-1 text-muted-foreground">
-            {t("insights.summaryText", {
-              winner: finalLeaderName,
-              diff: Math.round(finalDiff),
-              other: finalFollowerName,
-            })}
+            {finalLeader && finalFollower
+              ? t("insights.summaryText", {
+                  winner: finalLeaderName,
+                  diff: Math.round(finalDiff),
+                  other: finalFollowerName,
+                })
+              : t("banner.tie")}
           </p>
         </section>
 
@@ -117,33 +135,39 @@ export function InsightsList({ insights, user1, user2, user1Name, user2Name }: P
           <h4 className="font-semibold">{t("insights.keyDifferences")}</h4>
           <ul className="mt-2 list-disc space-y-1 ps-5 text-muted-foreground">
             <li>
-              {t("insights.repo.leader", {
-                username: getDisplayName(repoLeader),
-                score: Math.round(repoLeader.repoScore),
-                other: Math.round(
-                  repoLeader.username === user1.username ? user2.repoScore : user1.repoScore,
-                ),
-              })}
+              {repoLeader
+                ? t("insights.repo.leader", {
+                    username: getDisplayName(repoLeader),
+                    score: Math.round(repoLeader.repoScore),
+                    other: Math.round(
+                      repoLeader.username === user1.username ? user2.repoScore : user1.repoScore,
+                    ),
+                  })
+                : t("insights.equal.repo")}
             </li>
             <li>
-              {t("insights.pr.leader", {
-                username: getDisplayName(prLeader),
-                score: Math.round(prLeader.prScore),
-                other: Math.round(
-                  prLeader.username === user1.username ? user2.prScore : user1.prScore,
-                ),
-              })}
+              {prLeader
+                ? t("insights.pr.leader", {
+                    username: getDisplayName(prLeader),
+                    score: Math.round(prLeader.prScore),
+                    other: Math.round(
+                      prLeader.username === user1.username ? user2.prScore : user1.prScore,
+                    ),
+                  })
+                : t("insights.equal.pr")}
             </li>
             <li>
-              {t("insights.contribution.leaderDetailed", {
-                username: getDisplayName(contributionLeader),
-                score: Math.round(contributionLeader.contributionScore),
-                other: Math.round(
-                  contributionLeader.username === user1.username
-                    ? user2.contributionScore
-                    : user1.contributionScore,
-                ),
-              })}
+              {contributionLeader
+                ? t("insights.contribution.leaderDetailed", {
+                    username: getDisplayName(contributionLeader),
+                    score: Math.round(contributionLeader.contributionScore),
+                    other: Math.round(
+                      contributionLeader.username === user1.username
+                        ? user2.contributionScore
+                        : user1.contributionScore,
+                    ),
+                  })
+                : t("insights.equal.contribution")}
             </li>
           </ul>
         </section>
