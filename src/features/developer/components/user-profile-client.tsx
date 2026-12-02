@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Star,
   Trophy,
+  X,
 } from "lucide-react";
 import {
   Avatar,
@@ -99,9 +100,14 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
 
   useEffect(() => {
     if (!badgeDialogOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setBadgeDialogOpen(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [badgeDialogOpen]);
 
   // Location & Country detection
@@ -612,11 +618,21 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
             className="w-full max-w-lg rounded-xl border bg-background p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-6">
-              <h2 id="badge-dialog-title" className="text-lg font-semibold">
-                {t("profile.getBadge")}
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{t("profile.badgeDescription")}</p>
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <h2 id="badge-dialog-title" className="text-lg font-semibold">
+                  {t("profile.getBadge")}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t("profile.badgeDescription")}</p>
+              </div>
+              <button
+                type="button"
+                aria-label={t("profile.close")}
+                onClick={() => setBadgeDialogOpen(false)}
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
             </div>
 
             {/* Live preview */}
