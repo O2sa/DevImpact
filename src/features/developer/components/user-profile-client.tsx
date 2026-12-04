@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import type { Route } from "next";
 import { useClipboardCopy } from "@/hooks";
 import {
@@ -51,12 +50,10 @@ const countries = countriesData as CountryInfo[];
 type Props = {
   user: UserResult;
   location?: string | null;
-  countryParam?: string | null;
 };
 
-export function UserProfileClient({ user, location, countryParam }: Props) {
+export function UserProfileClient({ user, location }: Props) {
   const { t } = useTranslation();
-  const searchParams = useSearchParams();
   const { copied, copy } = useClipboardCopy();
   const { copied: markdownCopied, copy: copyMarkdown } = useClipboardCopy();
   const { copied: htmlCopied, copy: copyHtml } = useClipboardCopy();
@@ -110,17 +107,14 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
     };
   }, [badgeDialogOpen]);
 
-  // Location & Country detection
-  const detectedSlug = detectCountry(location ?? null);
-  const rawCountry = (countryParam || searchParams.get("country") || detectedSlug || "")
-    .trim()
+  // Location & Country detection (purely from user info)
+  const detectedSlug = detectCountry(location ?? null)
+    ?.trim()
     .toLowerCase();
-  const activeCountrySlug = rawCountry ? rawCountry.replace(/[^a-z0-9_-]/g, "") : null;
-
-  const activeCountryInfo = activeCountrySlug
-    ? (countries.find((c) => c.slug.toLowerCase() === activeCountrySlug) ?? {
-        slug: activeCountrySlug,
-        title: activeCountrySlug
+  const detectedCountryInfo = detectedSlug
+    ? (countries.find((c) => c.slug.toLowerCase() === detectedSlug) ?? {
+        slug: detectedSlug,
+        title: detectedSlug
           .split("_")
           .filter(Boolean)
           .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
@@ -128,8 +122,7 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
       })
     : null;
 
-  const flagSlug = activeCountryInfo?.slug || detectedSlug;
-  const flagCode = flagSlug ? getCountryCode(flagSlug) : null;
+  const flagCode = detectedSlug ? getCountryCode(detectedSlug) : null;
 
   const handleCopyLink = () => copy(window.location.href);
 
@@ -149,15 +142,15 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
       {/* ── Breadcrumb & Back Navigation ────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <div className="flex items-center gap-2">
-          {activeCountryInfo ? (
-            <Link href={`/leaderboard/${activeCountryInfo.slug}` as Route}>
+          {detectedCountryInfo ? (
+            <Link href={`/leaderboard/${detectedCountryInfo.slug}` as Route}>
               <Button
                 variant="ghost"
                 size="sm"
                 className="gap-1.5 text-muted-foreground hover:text-foreground"
               >
                 <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
-                <span>{t("profile.backToCountry", { country: activeCountryInfo.title })}</span>
+                <span>{t("profile.backToCountry", { country: detectedCountryInfo.title })}</span>
               </Button>
             </Link>
           ) : (
@@ -186,14 +179,14 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
           <Link href="/leaderboard" className="transition-colors hover:text-foreground">
             {t("profile.breadcrumbs.leaderboards")}
           </Link>
-          {activeCountryInfo ? (
+          {detectedCountryInfo ? (
             <>
               <span>/</span>
               <Link
-                href={`/leaderboard/${activeCountryInfo.slug}` as Route}
+                href={`/leaderboard/${detectedCountryInfo.slug}` as Route}
                 className="transition-colors hover:text-foreground"
               >
-                {activeCountryInfo.title}
+                {detectedCountryInfo.title}
               </Link>
             </>
           ) : null}
@@ -623,7 +616,9 @@ export function UserProfileClient({ user, location, countryParam }: Props) {
                 <h2 id="badge-dialog-title" className="text-lg font-semibold">
                   {t("profile.getBadge")}
                 </h2>
-                <p className="mt-1 text-sm text-muted-foreground">{t("profile.badgeDescription")}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("profile.badgeDescription")}
+                </p>
               </div>
               <button
                 type="button"

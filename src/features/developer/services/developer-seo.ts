@@ -43,14 +43,12 @@ export function buildUserProfileSchema(user: UserResult, location?: string | nul
   };
 }
 
-export function buildUserBreadcrumbSchema(
-  user: UserResult,
-  location?: string | null,
-  countryParam?: string,
-) {
+export function buildUserBreadcrumbSchema(user: UserResult, location?: string | null) {
   const displayName = user.name?.trim() || user.username;
   const profileUrl = toAbsoluteUrl(`/user/${user.username}`);
-  const detectedSlug = (countryParam || detectCountry(location ?? null))?.trim().toLowerCase();
+  const detectedSlug = detectCountry(location ?? null)
+    ?.trim()
+    .toLowerCase();
   const countryInfo = detectedSlug
     ? countries.find((c) => c.slug.toLowerCase() === detectedSlug)
     : null;

@@ -33,7 +33,6 @@ type Props = {
   users: LeaderboardEntry[];
   failedUsers: string[];
   title: string;
-  countrySlug?: string;
   totalFromSource: number;
   usersProcessed: number;
 };
@@ -72,7 +71,6 @@ export function LeaderboardTable({
   users,
   failedUsers,
   title,
-  countrySlug,
   totalFromSource,
   usersProcessed,
 }: Props) {
@@ -349,11 +347,7 @@ export function LeaderboardTable({
                       </td>
                       <td className="px-3 py-3">
                         {(() => {
-                          const profileUrl = (
-                            countrySlug
-                              ? `/user/${user.username}?country=${encodeURIComponent(countrySlug)}`
-                              : `/user/${user.username}`
-                          ) as Route;
+                          const profileUrl = `/user/${user.username}` as Route;
 
                           return (
                             <div className="flex items-center gap-2">

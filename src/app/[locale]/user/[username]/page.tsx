@@ -19,7 +19,6 @@ export const dynamicParams = true;
 
 type Props = {
   params: Promise<{ locale?: string; username: string }>;
-  searchParams?: Promise<{ country?: string }>;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -85,13 +84,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function UserProfilePage({ params, searchParams }: Props) {
+export default async function UserProfilePage({ params }: Props) {
   const { username } = await params;
   const cleanUsername = decodeURIComponent(username.trim());
-  const profileUrl = toAbsoluteUrl(`/user/${cleanUsername}`);
-
-  const resolvedSearchParams = searchParams ? await searchParams : undefined;
-  const countryParam = resolvedSearchParams?.country;
 
   let profileData: Awaited<ReturnType<typeof getUserProfile>> | null = null;
   let fetchErrorMessage: string | null = null;
@@ -104,9 +99,6 @@ export default async function UserProfilePage({ params, searchParams }: Props) {
       source: "ssr",
       routeOrJob: "/[locale]/user/[username]",
       target: { username: cleanUsername },
-      context: {
-        ...(countryParam ? { countryParam } : {}),
-      },
     });
   }
 
@@ -120,14 +112,14 @@ export default async function UserProfilePage({ params, searchParams }: Props) {
 
   const { user, location } = profileData;
   const profilePageSchema = buildUserProfileSchema(user, location);
-  const breadcrumbSchema = buildUserBreadcrumbSchema(user, location, countryParam);
+  const breadcrumbSchema = buildUserBreadcrumbSchema(user, location);
 
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
       <JsonLd data={profilePageSchema} />
       <JsonLd data={breadcrumbSchema} />
 
-      <UserProfileClient user={user} location={location} countryParam={countryParam} />
+      <UserProfileClient user={user} location={location} />
     </div>
   );
 }

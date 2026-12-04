@@ -81,7 +81,6 @@ export function CountryLeaderboardClient({
             users={scored}
             failedUsers={errors}
             title={title}
-            countrySlug={countrySlug}
             totalFromSource={totalFromSource}
             usersProcessed={scored.length}
           />
