@@ -221,4 +221,62 @@ describe("GitHubGraphQLClient scheduling and retry behavior", () => {
       operationName: "FetchUserPullRequests",
     });
   });
+
+  test("skipRetryOnPageSizeError skips retries on 502 but still retries rate limits", async () => {
+    let gatewayCalls = 0;
+    const gatewayClient = new GitHubGraphQLClient({
+      token: "test",
+      maxRetries: 2,
+      baseDelayMs: 0,
+      fetchImpl: async () => {
+        gatewayCalls += 1;
+        return new Response("<html><title>502 Bad Gateway</title></html>", { status: 502 });
+      },
+    });
+
+    await expect(
+      gatewayClient.execute({
+        operationName: "FetchUserPullRequests",
+        query: "query FetchUserPullRequests { viewer { login } }",
+        variables: {},
+        skipRetryOnPageSizeError: true,
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(gatewayCalls).toBe(1);
+
+    let rateLimitCalls = 0;
+    const rateLimitClient = new GitHubGraphQLClient({
+      token: "test",
+      maxRetries: 1,
+      baseDelayMs: 0,
+      fetchImpl: async () => {
+        rateLimitCalls += 1;
+        if (rateLimitCalls === 1) {
+          return new Response(
+            JSON.stringify({ errors: [{ message: "You have exceeded a secondary rate limit." }] }),
+            {
+              status: 403,
+              headers: { "content-type": "application/json", "retry-after": "1" },
+            },
+          );
+        }
+        return new Response(JSON.stringify({ data: { viewer: { login: "octocat" } } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    const data = await rateLimitClient.execute<
+      { viewer: { login: string } },
+      Record<string, never>
+    >({
+      operationName: "FetchUserPullRequests",
+      query: "query FetchUserPullRequests { viewer { login } }",
+      variables: {},
+      skipRetryOnPageSizeError: true,
+    });
+    expect(data.viewer.login).toBe("octocat");
+    expect(rateLimitCalls).toBe(2);
+  });
 });

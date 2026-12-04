@@ -5,8 +5,9 @@ import {
   type CacheStore,
 } from "@/lib/cache";
 import { attachErrorStage, reportServerError } from "@/lib/observability";
+import { logger } from "@/lib/logger";
 import { getGitHubUserStaleDays, isUserDataFresh } from "@/utils/stale";
-import { GitHubGraphQLClient } from "./github-graphql-client";
+import { GitHubGraphQLClient, isPageSizeReducibleError } from "./github-graphql-client";
 import type { DiscussionNode, GitHubUserData, IssueNode, PullRequestNode, RepoNode } from "./types";
 
 export type UserFetchMetrics = {
@@ -251,21 +252,39 @@ type SearchPaginateParams<TNode> = {
     | undefined;
   maxPages?: number;
   maxItems?: number;
+  adaptivePageSize?: boolean;
 };
 
 const SEARCH_PAGE_SIZE = 100;
+const MIN_ADAPTIVE_PAGE_SIZE = 10;
 const DEFAULT_MAX_SEARCH_PAGES = 10;
+const MAX_ADAPTIVE_SEARCH_PAGES = 20;
 
 async function paginateSearch<TNode>(
   executor: GitHubQueryExecutor,
   params: SearchPaginateParams<TNode>,
 ): Promise<Array<TNode>> {
-  const maxPages = params.maxPages ?? DEFAULT_MAX_SEARCH_PAGES;
+  const baseMaxPages = params.maxPages ?? DEFAULT_MAX_SEARCH_PAGES;
   const maxItems = params.maxItems;
+  const adaptivePageSize = params.adaptivePageSize ?? true;
   const allNodes: Array<TNode> = [];
   let cursor: string | null = null;
+  let currentMaxPageSize = SEARCH_PAGE_SIZE;
+  let successfulPages = 0;
 
-  for (let page = 0; page < maxPages; page += 1) {
+  while (true) {
+    const effectiveMaxPages =
+      adaptivePageSize && maxItems !== undefined
+        ? Math.min(
+            MAX_ADAPTIVE_SEARCH_PAGES,
+            Math.max(baseMaxPages, Math.ceil(maxItems / currentMaxPageSize)),
+          )
+        : baseMaxPages;
+
+    if (successfulPages >= effectiveMaxPages) {
+      break;
+    }
+
     const remainingItems =
       maxItems === undefined ? undefined : Math.max(0, maxItems - allNodes.length);
     if (remainingItems === 0) {
@@ -273,14 +292,46 @@ async function paginateSearch<TNode>(
     }
 
     const pageSize =
-      remainingItems === undefined ? SEARCH_PAGE_SIZE : Math.min(SEARCH_PAGE_SIZE, remainingItems);
+      remainingItems === undefined
+        ? currentMaxPageSize
+        : Math.min(currentMaxPageSize, remainingItems);
 
+    const canShrinkOnGatewayError = adaptivePageSize && pageSize > MIN_ADAPTIVE_PAGE_SIZE;
     const variables = params.buildVariables(cursor, pageSize);
-    const data = await executor.execute<Record<string, unknown>, Record<string, unknown>>({
-      operationName: params.operationName,
-      query: params.query,
-      variables,
-    });
+
+    let data: Record<string, unknown>;
+    try {
+      data = await executor.execute<Record<string, unknown>, Record<string, unknown>>({
+        operationName: params.operationName,
+        query: params.query,
+        variables,
+        ...(canShrinkOnGatewayError ? { skipRetryOnPageSizeError: true } : {}),
+      });
+    } catch (error: unknown) {
+      if (canShrinkOnGatewayError && isPageSizeReducibleError(error)) {
+        const nextPageSize = Math.max(MIN_ADAPTIVE_PAGE_SIZE, Math.floor(pageSize / 2));
+        if (nextPageSize < pageSize) {
+          logger.warn("GitHub GraphQL page size reduced after gateway/timeout error", {
+            operationName: params.operationName,
+            previousPageSize: pageSize,
+            nextPageSize,
+            status:
+              error !== null && typeof error === "object" && "status" in error
+                ? (error as { status: unknown }).status
+                : undefined,
+            kind:
+              error !== null && typeof error === "object" && "kind" in error
+                ? (error as { kind: unknown }).kind
+                : undefined,
+          });
+          currentMaxPageSize = nextPageSize;
+          continue;
+        }
+      }
+      throw error;
+    }
+
+    successfulPages += 1;
 
     const field = params.extractField(data);
     if (!field) {
