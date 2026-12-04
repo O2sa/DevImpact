@@ -57,6 +57,73 @@ export type TopStaleUserRow = Pick<
   "username" | "stale_after" | "updated_at" | "final_score"
 >;
 
+export type SystemLogKind = "error" | "warn" | "cron_run";
+export type SystemLogLevel = "info" | "warn" | "error";
+export type SystemLogStatus =
+  | "open"
+  | "resolved"
+  | "running"
+  | "completed"
+  | "completed_with_errors"
+  | "failed"
+  | "interrupted";
+
+export type UpsertSystemLogParams = {
+  fingerprint: string;
+  kind: SystemLogKind;
+  source: string;
+  level: SystemLogLevel;
+  status: SystemLogStatus;
+  routeOrJob: string;
+  errorCode?: string | null;
+  stage?: string | null;
+  message: string;
+  requestId?: string | null;
+  runId?: string | null;
+  durationMs?: number | null;
+  details?: Record<string, unknown>;
+};
+
+export type SystemLogRow = {
+  id: number;
+  fingerprint: string;
+  kind: SystemLogKind;
+  source: string;
+  level: SystemLogLevel;
+  status: SystemLogStatus;
+  route_or_job: string;
+  error_code: string | null;
+  stage: string | null;
+  message: string;
+  request_id: string | null;
+  run_id: string | null;
+  occurrence_count: number;
+  duration_ms: number | null;
+  details: Record<string, unknown>;
+  first_seen_at: Date;
+  last_seen_at: Date;
+};
+
+export type SystemLogQueryFilters = {
+  hours?: number;
+  limit?: number;
+  kind?: SystemLogKind;
+  source?: string;
+  errorCode?: string;
+  level?: SystemLogLevel;
+  status?: SystemLogStatus;
+};
+
+export type ObservabilitySummary = {
+  windowHours: number;
+  totalGroups: number;
+  totalOccurrences: number;
+  byCode: Record<string, { groups: number; occurrences: number }>;
+  bySource: Record<string, { groups: number; occurrences: number }>;
+  byLevel: Record<string, { groups: number; occurrences: number }>;
+  lastCronRun: SystemLogRow | null;
+};
+
 export type UpsertUserParams<TRaw = GitHubUserData, TScores = CalculateUserScoreResult> = {
   username: string;
   name: string | null;
@@ -173,6 +240,36 @@ export class DatabaseStore {
 
       CREATE INDEX IF NOT EXISTS idx_leaderboard_calc_status
         ON leaderboard_calculation(status, last_calculated_at ASC NULLS FIRST);
+
+      CREATE TABLE IF NOT EXISTS system_logs (
+        id               BIGSERIAL PRIMARY KEY,
+        fingerprint      TEXT NOT NULL UNIQUE,
+        kind             VARCHAR(20) NOT NULL,
+        source           VARCHAR(20) NOT NULL,
+        level            VARCHAR(10) NOT NULL,
+        status           VARCHAR(30) NOT NULL,
+        route_or_job     TEXT NOT NULL,
+        error_code       VARCHAR(64),
+        stage            VARCHAR(40),
+        message          TEXT NOT NULL,
+        request_id       VARCHAR(64),
+        run_id           VARCHAR(64),
+        occurrence_count INTEGER NOT NULL DEFAULT 1,
+        duration_ms      INTEGER,
+        details          JSONB NOT NULL DEFAULT '{}'::jsonb,
+        first_seen_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_system_logs_last_seen
+        ON system_logs(last_seen_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_system_logs_kind_status
+        ON system_logs(kind, status, last_seen_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_system_logs_error_code
+        ON system_logs(error_code, last_seen_at DESC)
+        WHERE error_code IS NOT NULL;
     `);
   }
 
@@ -418,6 +515,229 @@ export class DatabaseStore {
       [country, limit],
     );
     return result.rows;
+  }
+
+  // ── System logs & observability ─────────────────────────────────────
+
+  async upsertSystemLog(params: UpsertSystemLogParams): Promise<void> {
+    const client = getPool();
+    const truncatedMessage = params.message.slice(0, 1000);
+    const detailsJson = JSON.stringify(params.details ?? {});
+
+    await client.query(
+      `
+      INSERT INTO system_logs (
+        fingerprint, kind, source, level, status,
+        route_or_job, error_code, stage, message,
+        request_id, run_id, occurrence_count, duration_ms, details,
+        first_seen_at, last_seen_at
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, 1, $12, $13::jsonb,
+        NOW(), NOW()
+      )
+      ON CONFLICT (fingerprint) DO UPDATE SET
+        kind             = EXCLUDED.kind,
+        source           = EXCLUDED.source,
+        level            = EXCLUDED.level,
+        status           = CASE
+          WHEN EXCLUDED.kind = 'cron_run' THEN EXCLUDED.status
+          ELSE 'open'
+        END,
+        route_or_job     = EXCLUDED.route_or_job,
+        error_code       = EXCLUDED.error_code,
+        stage            = EXCLUDED.stage,
+        message          = EXCLUDED.message,
+        request_id       = COALESCE(EXCLUDED.request_id, system_logs.request_id),
+        run_id           = COALESCE(EXCLUDED.run_id, system_logs.run_id),
+        occurrence_count = CASE
+          WHEN EXCLUDED.kind = 'cron_run' THEN 1
+          ELSE system_logs.occurrence_count + 1
+        END,
+        duration_ms      = COALESCE(EXCLUDED.duration_ms, system_logs.duration_ms),
+        details          = EXCLUDED.details,
+        last_seen_at     = NOW()
+      `,
+      [
+        params.fingerprint,
+        params.kind,
+        params.source,
+        params.level,
+        params.status,
+        params.routeOrJob,
+        params.errorCode ?? null,
+        params.stage ?? null,
+        truncatedMessage,
+        params.requestId ?? null,
+        params.runId ?? null,
+        params.durationMs ?? null,
+        detailsJson,
+      ],
+    );
+  }
+
+  async querySystemLogs(filters: SystemLogQueryFilters = {}): Promise<SystemLogRow[]> {
+    const client = getPool();
+    const hours = Math.max(1, Math.min(720, filters.hours ?? 24));
+    const limit = Math.max(1, Math.min(200, filters.limit ?? 50));
+
+    const conditions: string[] = [`last_seen_at >= NOW() - ($1 || ' hours')::INTERVAL`];
+    const params: unknown[] = [hours];
+
+    if (filters.kind) {
+      params.push(filters.kind);
+      conditions.push(`kind = $${params.length}`);
+    }
+    if (filters.source) {
+      params.push(filters.source);
+      conditions.push(`source = $${params.length}`);
+    }
+    if (filters.errorCode) {
+      params.push(filters.errorCode);
+      conditions.push(`error_code = $${params.length}`);
+    }
+    if (filters.level) {
+      params.push(filters.level);
+      conditions.push(`level = $${params.length}`);
+    }
+    if (filters.status) {
+      params.push(filters.status);
+      conditions.push(`status = $${params.length}`);
+    }
+
+    params.push(limit);
+
+    const result = await client.query<SystemLogRow>(
+      `SELECT
+        id, fingerprint, kind, source, level, status,
+        route_or_job, error_code, stage, message,
+        request_id, run_id, occurrence_count, duration_ms, details,
+        first_seen_at, last_seen_at
+       FROM system_logs
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY last_seen_at DESC
+       LIMIT $${params.length}`,
+      params,
+    );
+    return result.rows;
+  }
+
+  async getObservabilitySummary(hours: number = 24): Promise<ObservabilitySummary> {
+    const client = getPool();
+    const safeHours = Math.max(1, Math.min(720, hours));
+
+    const [aggResult, lastCronResult] = await Promise.all([
+      client.query<{
+        error_code: string | null;
+        source: string;
+        level: string;
+        group_count: string;
+        occurrence_sum: string;
+      }>(
+        `SELECT
+          COALESCE(error_code, 'UNCLASSIFIED') AS error_code,
+          source,
+          level,
+          COUNT(*)::text AS group_count,
+          COALESCE(SUM(occurrence_count), 0)::text AS occurrence_sum
+         FROM system_logs
+         WHERE kind != 'cron_run'
+           AND status = 'open'
+           AND last_seen_at >= NOW() - ($1 || ' hours')::INTERVAL
+         GROUP BY COALESCE(error_code, 'UNCLASSIFIED'), source, level`,
+        [safeHours],
+      ),
+      client.query<SystemLogRow>(
+        `SELECT
+          id, fingerprint, kind, source, level, status,
+          route_or_job, error_code, stage, message,
+          request_id, run_id, occurrence_count, duration_ms, details,
+          first_seen_at, last_seen_at
+         FROM system_logs
+         WHERE kind = 'cron_run'
+         ORDER BY last_seen_at DESC
+         LIMIT 1`,
+      ),
+    ]);
+
+    const byCode: Record<string, { groups: number; occurrences: number }> = {};
+    const bySource: Record<string, { groups: number; occurrences: number }> = {};
+    const byLevel: Record<string, { groups: number; occurrences: number }> = {};
+    let totalGroups = 0;
+    let totalOccurrences = 0;
+
+    for (const row of aggResult.rows) {
+      const groups = Number(row.group_count) || 0;
+      const occurrences = Number(row.occurrence_sum) || 0;
+      const codeKey = row.error_code || "UNCLASSIFIED";
+
+      totalGroups += groups;
+      totalOccurrences += occurrences;
+
+      byCode[codeKey] = {
+        groups: (byCode[codeKey]?.groups ?? 0) + groups,
+        occurrences: (byCode[codeKey]?.occurrences ?? 0) + occurrences,
+      };
+      bySource[row.source] = {
+        groups: (bySource[row.source]?.groups ?? 0) + groups,
+        occurrences: (bySource[row.source]?.occurrences ?? 0) + occurrences,
+      };
+      byLevel[row.level] = {
+        groups: (byLevel[row.level]?.groups ?? 0) + groups,
+        occurrences: (byLevel[row.level]?.occurrences ?? 0) + occurrences,
+      };
+    }
+
+    return {
+      windowHours: safeHours,
+      totalGroups,
+      totalOccurrences,
+      byCode,
+      bySource,
+      byLevel,
+      lastCronRun: lastCronResult.rows[0] ?? null,
+    };
+  }
+
+  async updateSystemLogStatus(fingerprint: string, status: "open" | "resolved"): Promise<boolean> {
+    const client = getPool();
+    const result = await client.query(
+      `UPDATE system_logs
+       SET status = $2
+       WHERE fingerprint = $1 AND kind != 'cron_run'`,
+      [fingerprint, status],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async pruneSystemLogs(options?: {
+    errorRetentionDays?: number;
+    cronRetentionDays?: number;
+  }): Promise<{ deletedErrors: number; deletedCronRuns: number }> {
+    const client = getPool();
+    const errorDays = Math.max(1, options?.errorRetentionDays ?? 60);
+    const cronDays = Math.max(1, options?.cronRetentionDays ?? 90);
+
+    const [errResult, cronResult] = await Promise.all([
+      client.query(
+        `DELETE FROM system_logs
+         WHERE kind != 'cron_run'
+           AND last_seen_at < NOW() - ($1 || ' days')::INTERVAL`,
+        [errorDays],
+      ),
+      client.query(
+        `DELETE FROM system_logs
+         WHERE kind = 'cron_run'
+           AND last_seen_at < NOW() - ($1 || ' days')::INTERVAL`,
+        [cronDays],
+      ),
+    ]);
+
+    return {
+      deletedErrors: errResult.rowCount ?? 0,
+      deletedCronRuns: cronResult.rowCount ?? 0,
+    };
   }
 
   // ── Health check ────────────────────────────────────────────────────

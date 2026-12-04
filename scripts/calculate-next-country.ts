@@ -19,10 +19,39 @@
 // Load .env file for standalone execution. This must be the first import.
 import "dotenv/config";
 
-import { getDatabaseStore } from "@/lib/db";
+import { getDatabaseStore, type DatabaseStore, type UpsertSystemLogParams } from "@/lib/db";
 import { calculateLeaderboard } from "@/features/leaderboard/services";
 import { logger } from "@/lib/logger";
-import { createRunId, reportServerError } from "@/lib/observability";
+import { createRunId, flushLogSinks, reportServerError } from "@/lib/observability";
+import { getPositiveEnvInt } from "@/utils/stale";
+
+const MAX_PERSISTED_CRON_ERRORS = 100;
+
+async function persistCronRunSafely(
+  db: DatabaseStore,
+  params: UpsertSystemLogParams,
+): Promise<void> {
+  try {
+    await db.upsertSystemLog(params);
+  } catch (err: unknown) {
+    logger.warn("Failed to persist cron run to system_logs", {
+      runId: params.runId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+function getTopErrorCode(errorSummary: Record<string, number>): string | null {
+  let topCode: string | null = null;
+  let topCount = 0;
+  for (const [code, count] of Object.entries(errorSummary)) {
+    if (count > topCount) {
+      topCode = code;
+      topCount = count;
+    }
+  }
+  return topCode;
+}
 
 let activeCountrySlug: string | null = null;
 
@@ -61,10 +90,29 @@ async function main() {
   }
 
   activeCountrySlug = next.slug;
+  const cronFingerprint = `cron:${runId}`;
+  const cronRouteOrJob = `cron:${next.slug}`;
 
   logger.info(`Selected and claimed: ${next.title} (${next.slug})`, {
     runId,
     country: next.slug,
+  });
+
+  await persistCronRunSafely(db, {
+    fingerprint: cronFingerprint,
+    kind: "cron_run",
+    source: "cron",
+    level: "info",
+    status: "running",
+    routeOrJob: cronRouteOrJob,
+    runId,
+    message: `Started leaderboard calculation for ${next.title} (${next.slug})`,
+    details: {
+      runId,
+      countrySlug: next.slug,
+      countryTitle: next.title,
+      workerVersion,
+    },
   });
 
   try {
@@ -90,10 +138,69 @@ async function main() {
 
     // 5. Log detailed summary
     const overallDuration = (performance.now() - overallStartTime) / 1000;
+    const overallDurationMs = Math.round(overallDuration * 1000);
     const totalFetchTime = result._meta.totalFetchTime ?? 0;
     const successfulFetches = result._meta.successfulFetches ?? 0;
     const averageFetchTime =
       successfulFetches > 0 ? (totalFetchTime / successfulFetches / 1000).toFixed(2) : "N/A";
+
+    const allCategorizedErrors = result._meta.categorizedErrors ?? [];
+    const cappedCategorizedErrors = allCategorizedErrors.slice(0, MAX_PERSISTED_CRON_ERRORS);
+    const truncatedErrorsCount = Math.max(
+      0,
+      allCategorizedErrors.length - cappedCategorizedErrors.length,
+    );
+    const cronStatus = errorCount > 0 ? "completed_with_errors" : "completed";
+    const summaryLine =
+      errorCount > 0
+        ? `Completed ${next.title}: ${result._meta.newUsers} new, ${result._meta.refreshedUsers} refreshed, ${errorCount} errors (${summaryText || "see details"})`
+        : `Completed ${next.title}: ${result._meta.newUsers} new, ${result._meta.refreshedUsers} refreshed, 0 errors`;
+
+    await persistCronRunSafely(db, {
+      fingerprint: cronFingerprint,
+      kind: "cron_run",
+      source: "cron",
+      level: errorCount > 0 ? "warn" : "info",
+      status: cronStatus,
+      routeOrJob: cronRouteOrJob,
+      errorCode: errorCount > 0 ? getTopErrorCode(errorSummary) : null,
+      runId,
+      durationMs: overallDurationMs,
+      message: summaryLine,
+      details: {
+        runId,
+        countrySlug: next.slug,
+        countryTitle: next.title,
+        workerVersion,
+        newUsers: result._meta.newUsers,
+        skippedExisting: result._meta.skippedExisting,
+        refreshedUsers: result._meta.refreshedUsers,
+        totalInDb: result._meta.totalInDb,
+        errorCount,
+        errorSummary,
+        failedUsernames: (result._meta.failedUsernames ?? []).slice(0, MAX_PERSISTED_CRON_ERRORS),
+        totalFetchTimeMs: Math.round(totalFetchTime),
+        averageFetchTimeMs:
+          successfulFetches > 0 ? Math.round(totalFetchTime / successfulFetches) : null,
+        categorizedErrors: cappedCategorizedErrors,
+        ...(truncatedErrorsCount > 0 ? { truncatedErrorsCount } : {}),
+      },
+    });
+
+    try {
+      const pruned = await db.pruneSystemLogs({
+        errorRetentionDays: getPositiveEnvInt("SYSTEM_LOGS_ERROR_RETENTION_DAYS", 60),
+        cronRetentionDays: getPositiveEnvInt("SYSTEM_LOGS_CRON_RETENTION_DAYS", 90),
+      });
+      if (pruned.deletedErrors > 0 || pruned.deletedCronRuns > 0) {
+        logger.info("Pruned expired system_logs rows", { runId, ...pruned });
+      }
+    } catch (pruneErr: unknown) {
+      logger.warn("Failed to prune expired system_logs rows", {
+        runId,
+        error: pruneErr instanceof Error ? pruneErr.message : String(pruneErr),
+      });
+    }
 
     logger.info("=== Calculation Summary ===", {
       runId,
@@ -126,16 +233,43 @@ async function main() {
       });
     }
 
+    await flushLogSinks();
     process.exit(0);
   } catch (err) {
+    const overallDuration = (performance.now() - overallStartTime) / 1000;
     const categorized = reportServerError(err, {
       source: "cron",
-      routeOrJob: `cron:${next.slug}`,
+      routeOrJob: cronRouteOrJob,
       runId,
       target: { country: next.slug },
       context: { workerVersion },
     });
+
+    await persistCronRunSafely(db, {
+      fingerprint: cronFingerprint,
+      kind: "cron_run",
+      source: "cron",
+      level: "error",
+      status: "failed",
+      routeOrJob: cronRouteOrJob,
+      errorCode: categorized.code,
+      stage: categorized.stage,
+      runId,
+      durationMs: Math.round(overallDuration * 1000),
+      message: categorized.message,
+      details: {
+        runId,
+        countrySlug: next.slug,
+        countryTitle: next.title,
+        workerVersion,
+        ...(categorized.rateLimit ? { rateLimit: categorized.rateLimit } : {}),
+        ...(categorized.pgCode ? { pgCode: categorized.pgCode } : {}),
+        ...(categorized.stack ? { stack: categorized.stack.slice(0, 4000) } : {}),
+      },
+    });
+
     await db.finishCalculation(next.slug, `${categorized.code}: ${categorized.message}`);
+    await flushLogSinks();
     process.exit(1);
   }
 }

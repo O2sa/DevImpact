@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { scheduleBackground } from "@/lib/background";
 import { logger } from "@/lib/logger";
+import { createDatabaseLogSink } from "./db-sink";
 import { classifyError, classifyPartialFetchPart } from "./error-classifier";
 import type { CategorizedError, ClassifyErrorContext, LogSink } from "./types";
 
 const sinks = new Set<LogSink>();
+const pendingDispatches = new Set<Promise<void>>();
 
 export function registerLogSink(sink: LogSink): () => void {
   sinks.add(sink);
@@ -15,6 +17,40 @@ export function registerLogSink(sink: LogSink): () => void {
 
 export function clearLogSinks(): void {
   sinks.clear();
+}
+
+export async function flushLogSinks(): Promise<void> {
+  if (pendingDispatches.size === 0) return;
+  await Promise.allSettled(Array.from(pendingDispatches));
+}
+
+function isAutoDbSinkEnabled(): boolean {
+  if (process.env.NODE_ENV === "test") return false;
+  const flag = process.env.OBSERVABILITY_DB_ENABLED?.trim().toLowerCase();
+  if (flag === "false" || flag === "0") return false;
+  return Boolean(process.env.DATABASE_URL?.trim());
+}
+
+async function resolveDefaultSinks(): Promise<LogSink[]> {
+  if (sinks.size > 0) {
+    return Array.from(sinks);
+  }
+  if (!isAutoDbSinkEnabled()) {
+    return [];
+  }
+
+  try {
+    const { getDatabaseStore } = await import("@/lib/db");
+    const db = getDatabaseStore();
+    if (typeof db.upsertSystemLog === "function") {
+      return [createDatabaseLogSink(db)];
+    }
+  } catch (err) {
+    logger.warn("Failed to initialize default database log sink", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return [];
 }
 
 export function createRequestId(request?: Request): string {
@@ -30,11 +66,19 @@ export function createRunId(prefix = "cron"): string {
   return `${prefix}_${Date.now().toString(36)}_${randomUUID().replace(/-/g, "").slice(0, 8)}`;
 }
 
-function dispatchToSinks(event: CategorizedError): void {
-  if (sinks.size === 0) return;
+function dispatchToSinks(event: CategorizedError, meta?: ClassifyErrorContext): void {
+  if (event.routeOrJob === "system_logs" || meta?.context?.skipLogSinks === true) {
+    return;
+  }
 
-  const activeSinks = Array.from(sinks);
-  scheduleBackground(async () => {
+  if (sinks.size === 0 && !isAutoDbSinkEnabled()) {
+    return;
+  }
+
+  const dispatchPromise = (async () => {
+    const activeSinks = await resolveDefaultSinks();
+    if (activeSinks.length === 0) return;
+
     await Promise.allSettled(
       activeSinks.map(async (sink) => {
         try {
@@ -47,7 +91,12 @@ function dispatchToSinks(event: CategorizedError): void {
         }
       }),
     );
+  })().finally(() => {
+    pendingDispatches.delete(dispatchPromise);
   });
+
+  pendingDispatches.add(dispatchPromise);
+  scheduleBackground(() => dispatchPromise);
 }
 
 function logCategorizedError(event: CategorizedError): void {
@@ -81,7 +130,7 @@ function logCategorizedError(event: CategorizedError): void {
 export function reportServerError(error: unknown, meta: ClassifyErrorContext): CategorizedError {
   const categorized = classifyError(error, meta);
   logCategorizedError(categorized);
-  dispatchToSinks(categorized);
+  dispatchToSinks(categorized, meta);
   return categorized;
 }
 
