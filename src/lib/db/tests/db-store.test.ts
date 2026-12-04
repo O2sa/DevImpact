@@ -130,3 +130,105 @@ describe("DatabaseStore stale user queries", () => {
     expect(params).toEqual(["sweden", 7, 50]);
   });
 });
+
+describe("DatabaseStore system_logs persistence", () => {
+  let store: DatabaseStore;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store = new DatabaseStore();
+  });
+
+  test("upsertSystemLog inserts with ON CONFLICT (fingerprint) and truncates long messages", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    const longMsg = "x".repeat(1500);
+
+    await store.upsertSystemLog({
+      fingerprint: "err_abc123",
+      kind: "error",
+      source: "api",
+      level: "error",
+      status: "open",
+      routeOrJob: "/api/user/[username]",
+      errorCode: "RATE_LIMITED",
+      stage: "pull_requests",
+      message: longMsg,
+      requestId: "req_123",
+      details: { username: "torvalds" },
+    });
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("INSERT INTO system_logs");
+    expect(query).toContain("ON CONFLICT (fingerprint) DO UPDATE SET");
+    expect((params[8] as string).length).toBe(1000);
+    expect(params[12]).toBe(JSON.stringify({ username: "torvalds" }));
+  });
+
+  test("querySystemLogs applies filters and bounds limit/hours", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 1, fingerprint: "err_1" }], rowCount: 1 });
+
+    const rows = await store.querySystemLogs({
+      hours: 48,
+      limit: 25,
+      kind: "error",
+      source: "api",
+      errorCode: "RATE_LIMITED",
+    });
+
+    expect(rows).toHaveLength(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("kind = $2");
+    expect(query).toContain("source = $3");
+    expect(query).toContain("error_code = $4");
+    expect(params).toEqual([48, "error", "api", "RATE_LIMITED", 25]);
+  });
+
+  test("getObservabilitySummary aggregates open groups and occurrences", async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            error_code: "RATE_LIMITED",
+            source: "api",
+            level: "error",
+            group_count: "2",
+            occurrence_sum: "15",
+          },
+          {
+            error_code: "GITHUB_NOT_FOUND",
+            source: "cron",
+            level: "warn",
+            group_count: "1",
+            occurrence_sum: "4",
+          },
+        ],
+        rowCount: 2,
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 10, kind: "cron_run", status: "completed" }],
+        rowCount: 1,
+      });
+
+    const summary = await store.getObservabilitySummary(24);
+
+    expect(summary.totalGroups).toBe(3);
+    expect(summary.totalOccurrences).toBe(19);
+    expect(summary.byCode.RATE_LIMITED).toEqual({ groups: 2, occurrences: 15 });
+    expect(summary.bySource.cron).toEqual({ groups: 1, occurrences: 4 });
+    expect(summary.lastCronRun?.id).toBe(10);
+  });
+
+  test("pruneSystemLogs deletes expired error and cron rows separately", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [], rowCount: 7 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 2 });
+
+    const result = await store.pruneSystemLogs({ errorRetentionDays: 30, cronRetentionDays: 90 });
+
+    expect(result).toEqual({ deletedErrors: 7, deletedCronRuns: 2 });
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    expect(mockQuery.mock.calls[0][1]).toEqual([30]);
+    expect(mockQuery.mock.calls[1][1]).toEqual([90]);
+  });
+});

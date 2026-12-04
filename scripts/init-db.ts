@@ -29,7 +29,7 @@ async function main() {
 
   // Create schema
   await store.initializeSchema();
-  console.log("  ✓ Schema created (github_users table + indexes)");
+  console.log("  ✓ Schema created (github_users, leaderboard_calculation, system_logs + indexes)");
 
   // Seed calculation countries
   await store.seedCalculationCountries();
