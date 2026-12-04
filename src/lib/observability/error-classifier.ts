@@ -250,10 +250,12 @@ export function classifyError(error: unknown, meta: ClassifyErrorContext): Categ
   let code: CategorizedErrorCode = "UNEXPECTED_ERROR";
   let rateLimit: CategorizedRateLimit | undefined;
   let httpStatus = meta.httpStatus;
+  let operationName: string | undefined;
 
   if (innerError instanceof GitHubApiError) {
     code = mapGitHubKindToCode(innerError.kind);
     httpStatus = httpStatus ?? innerError.status;
+    operationName = innerError.operationName;
     rateLimit = {
       ...innerError.rateLimit,
       ...(innerError.retryAfterMs !== undefined
@@ -309,6 +311,14 @@ export function classifyError(error: unknown, meta: ClassifyErrorContext): Categ
   const severity = resolveDefaultSeverity(code, meta);
   const stack = extractErrorStack(innerError, error);
 
+  const mergedContext =
+    meta.context || operationName
+      ? {
+          ...meta.context,
+          ...(operationName ? { operationName } : {}),
+        }
+      : undefined;
+
   return {
     fingerprint: buildFingerprint({
       source: meta.source,
@@ -330,7 +340,7 @@ export function classifyError(error: unknown, meta: ClassifyErrorContext): Categ
     ...(pgCode ? { pgCode } : {}),
     ...(httpStatus !== undefined ? { httpStatus } : {}),
     ...(stack ? { stack } : {}),
-    ...(meta.context ? { context: meta.context } : {}),
+    ...(mergedContext ? { context: mergedContext } : {}),
     occurredAt: new Date().toISOString(),
   };
 }
