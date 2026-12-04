@@ -164,4 +164,61 @@ describe("GitHubGraphQLClient scheduling and retry behavior", () => {
       }),
     ).rejects.toBeInstanceOf(GitHubApiError);
   });
+
+  test("preserves HTTP status, HTML title, and operationName for non-JSON error responses", async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response("<html><head><title>502 Bad Gateway</title></head><body>Oops</body></html>", {
+        status: 502,
+        headers: { "content-type": "text/html" },
+      });
+
+    const client = new GitHubGraphQLClient({
+      token: "test",
+      maxRetries: 0,
+      baseDelayMs: 0,
+      fetchImpl,
+    });
+
+    await expect(
+      client.execute<{ viewer: { login: string } }, Record<string, never>>({
+        operationName: "FetchUserPullRequests",
+        query: "query FetchUserPullRequests { viewer { login } }",
+        variables: {},
+      }),
+    ).rejects.toMatchObject({
+      name: "GitHubApiError",
+      kind: "NETWORK",
+      status: 502,
+      operationName: "FetchUserPullRequests",
+      message: "GitHub GraphQL FetchUserPullRequests returned non-JSON HTTP 502 (502 Bad Gateway)",
+    });
+  });
+
+  test("classifies HTTP 504 HTML gateway timeout as TIMEOUT", async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response("<html><head><title>504 Gateway Time-out</title></head></html>", {
+        status: 504,
+        headers: { "content-type": "text/html" },
+      });
+
+    const client = new GitHubGraphQLClient({
+      token: "test",
+      maxRetries: 0,
+      baseDelayMs: 0,
+      fetchImpl,
+    });
+
+    await expect(
+      client.execute<{ viewer: { login: string } }, Record<string, never>>({
+        operationName: "FetchUserPullRequests",
+        query: "query FetchUserPullRequests { viewer { login } }",
+        variables: {},
+      }),
+    ).rejects.toMatchObject({
+      name: "GitHubApiError",
+      kind: "TIMEOUT",
+      status: 504,
+      operationName: "FetchUserPullRequests",
+    });
+  });
 });

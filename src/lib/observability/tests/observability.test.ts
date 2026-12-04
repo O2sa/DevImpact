@@ -28,6 +28,7 @@ describe("observability error classification and reporting", () => {
         status: 403,
         rateLimit: { limit: 5000, remaining: 0, used: 5000, resetAt: 1700000000 },
         retryAfterMs: 45_000,
+        operationName: "FetchUserPullRequests",
       }),
       "pull_requests",
     );
@@ -45,6 +46,7 @@ describe("observability error classification and reporting", () => {
     expect(categorized.target?.username).toBe("torvalds");
     expect(categorized.httpStatus).toBe(403);
     expect(categorized.requestId).toBe("req_abc123");
+    expect(categorized.context).toEqual({ operationName: "FetchUserPullRequests" });
     expect(categorized.rateLimit).toEqual({
       limit: 5000,
       remaining: 0,

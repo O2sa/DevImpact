@@ -111,9 +111,15 @@ export function classifyGitHubError(input: {
   }
 
   if (
+    input.status === 408 ||
+    input.status === 504 ||
     messageIncludes(messages, ["couldn't respond to your request in time", "timed out", "timeout"])
   ) {
     return "TIMEOUT";
+  }
+
+  if (input.status === 429) {
+    return input.rateLimit.remaining === 0 ? "PRIMARY_RATE_LIMIT" : "SECONDARY_RATE_LIMIT";
   }
 
   if (messageIncludes(messages, ["resource limits were exceeded", "resource limit exceeded"])) {
@@ -182,6 +188,7 @@ export class GitHubApiError extends Error {
   readonly rateLimit: RateLimitSnapshot;
   readonly retriable: boolean;
   readonly retryAfterMs?: number;
+  readonly operationName?: string;
 
   constructor(params: {
     message: string;
@@ -189,6 +196,7 @@ export class GitHubApiError extends Error {
     status: number;
     rateLimit: RateLimitSnapshot;
     retryAfterMs?: number;
+    operationName?: string;
   }) {
     super(params.message);
     this.name = "GitHubApiError";
@@ -197,6 +205,7 @@ export class GitHubApiError extends Error {
     this.rateLimit = params.rateLimit;
     this.retriable = isRetriable(params.kind);
     this.retryAfterMs = params.retryAfterMs;
+    this.operationName = params.operationName;
   }
 }
 
@@ -260,6 +269,12 @@ type ExecuteQueryParams<TVariables extends Record<string, unknown>> = {
   variables: TVariables;
 };
 
+function summarizeNonJsonBody(rawText: string): string {
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(rawText);
+  const candidate = titleMatch?.[1] ?? rawText.replace(/<[^>]+>/g, " ");
+  return candidate.replace(/\s+/g, " ").trim().slice(0, 160);
+}
+
 export class GitHubGraphQLClient {
   private readonly token: string;
   private readonly maxRetries: number;
@@ -290,7 +305,7 @@ export class GitHubGraphQLClient {
         await this.applyAdaptiveDelay();
         return await this.executeOnce<TData, TVariables>(params);
       } catch (error: unknown) {
-        const normalizedError = this.normalizeError(error);
+        const normalizedError = this.normalizeError(error, params.operationName);
         const shouldRetry = normalizedError.retriable && attempt < this.maxRetries;
 
         if (!shouldRetry) {
@@ -311,7 +326,42 @@ export class GitHubGraphQLClient {
       kind: "UNKNOWN",
       status: 500,
       rateLimit: this.lastRateLimit,
+      operationName: params.operationName,
     });
+  }
+
+  private async parseResponsePayload<TData>(
+    response: Response,
+    operationName: string,
+    rateLimit: RateLimitSnapshot,
+  ): Promise<GraphQLSuccessResponse<TData>> {
+    if (typeof response.text !== "function") {
+      return (await response.json()) as GraphQLSuccessResponse<TData>;
+    }
+
+    const rawText = await response.text();
+    try {
+      return JSON.parse(rawText) as GraphQLSuccessResponse<TData>;
+    } catch {
+      const snippet = summarizeNonJsonBody(rawText);
+      const kind = classifyGitHubError({
+        status: response.status,
+        errors: snippet ? [{ message: snippet }] : undefined,
+        rateLimit,
+      });
+      const detail = snippet
+        ? `(${snippet})`
+        : `(empty body, content-type: ${response.headers.get("content-type") ?? "unknown"})`;
+
+      throw new GitHubApiError({
+        message: `GitHub GraphQL ${operationName} returned non-JSON HTTP ${response.status} ${detail}`,
+        kind: kind === "UNKNOWN" && response.status >= 500 ? "NETWORK" : kind,
+        status: response.status,
+        rateLimit,
+        retryAfterMs: rateLimit.retryAfterSeconds ? rateLimit.retryAfterSeconds * 1000 : undefined,
+        operationName,
+      });
+    }
   }
 
   private async executeOnce<TData, TVariables extends Record<string, unknown>>(
@@ -333,7 +383,11 @@ export class GitHubGraphQLClient {
     const rateLimit = parseRateLimitHeaders(response.headers);
     this.lastRateLimit = rateLimit;
 
-    const payload = (await response.json()) as GraphQLSuccessResponse<TData>;
+    const payload = await this.parseResponsePayload<TData>(
+      response,
+      params.operationName,
+      rateLimit,
+    );
     if (!response.ok || (payload.errors && payload.errors.length > 0)) {
       const kind = classifyGitHubError({
         status: response.status,
@@ -350,32 +404,35 @@ export class GitHubGraphQLClient {
         status: response.status,
         rateLimit,
         retryAfterMs: rateLimit.retryAfterSeconds ? rateLimit.retryAfterSeconds * 1000 : undefined,
+        operationName: params.operationName,
       });
     }
 
     if (!payload.data) {
       throw new GitHubApiError({
-        message: "GitHub GraphQL response did not include data",
+        message: `GitHub GraphQL ${params.operationName} response did not include data`,
         kind: "UNKNOWN",
         status: response.status,
         rateLimit,
+        operationName: params.operationName,
       });
     }
 
     return payload.data;
   }
 
-  private normalizeError(error: unknown): GitHubApiError {
+  private normalizeError(error: unknown, operationName?: string): GitHubApiError {
     if (error instanceof GitHubApiError) {
       return error;
     }
 
     const message = error instanceof Error ? error.message : "Unknown network error";
     return new GitHubApiError({
-      message,
+      message: operationName ? `${operationName}: ${message}` : message,
       kind: "NETWORK",
       status: 503,
       rateLimit: this.lastRateLimit,
+      operationName,
     });
   }
 
