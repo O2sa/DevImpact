@@ -1,7 +1,11 @@
 import "dotenv/config";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createGitHubUserDataFetcher, type GitHubFetcherDependencies } from "@/lib/github";
+import {
+  createGitHubUserDataFetcher,
+  GitHubApiError,
+  type GitHubFetcherDependencies,
+} from "@/lib/github";
 import {
   DEFAULT_CACHE_NAMESPACE,
   DEFAULT_GITHUB_CACHE_TTL_SECONDS,
@@ -626,5 +630,143 @@ describe("GitHub user data caching", () => {
         }),
       ),
     ).toBe(DEFAULT_CACHE_NAMESPACE);
+  });
+});
+
+describe("GitHub GraphQL adaptive page-size fallback", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  test("halves FetchUserPullRequests page size after HTTP 502 and completes pagination", async () => {
+    vi.stubEnv("GITHUB_PR_COUNT", "80");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const prAttempts: Array<{ prCount: number; prCursor: string | null }> = [];
+    const baseExecutor = makeExecutor([]);
+
+    const executor: GitHubFetcherDependencies["executor"] = {
+      async execute<TData, TVariables extends Record<string, unknown>>(params: {
+        operationName: string;
+        query: string;
+        variables: TVariables;
+        skipRetryOnPageSizeError?: boolean;
+      }): Promise<TData> {
+        if (params.operationName !== "FetchUserPullRequests") {
+          return baseExecutor.execute<TData, TVariables>(params);
+        }
+
+        const prCount = params.variables.prCount as number;
+        const prCursor = (params.variables.prCursor as string | null) ?? null;
+        prAttempts.push({ prCount, prCursor });
+
+        if (prCount > 40) {
+          throw new GitHubApiError({
+            message:
+              "GitHub GraphQL FetchUserPullRequests returned non-JSON HTTP 502 (502 Bad Gateway)",
+            kind: "NETWORK",
+            status: 502,
+            rateLimit: {},
+            operationName: "FetchUserPullRequests",
+          });
+        }
+
+        const startIdx = prCursor === "cursor_1" ? 40 : 0;
+        const nodes = Array.from({ length: prCount }, (_, idx) => ({
+          merged: true,
+          additions: 1,
+          deletions: 0,
+          title: `PR ${startIdx + idx + 1}`,
+          url: `https://github.com/ext/repo/pull/${startIdx + idx + 1}`,
+          repository: {
+            nameWithOwner: "ext/repo",
+            url: "https://github.com/ext/repo",
+            stargazerCount: 10,
+            pushedAt: "2026-05-01T00:00:00.000Z",
+            owner: { login: "ext" },
+            languages: { edges: [] },
+          },
+        }));
+
+        return {
+          pullRequests: {
+            nodes,
+            pageInfo: {
+              hasNextPage: prCursor === null,
+              endCursor: prCursor === null ? "cursor_1" : null,
+            },
+          },
+        } as unknown as TData;
+      },
+    };
+
+    const fetcher = createGitHubUserDataFetcher({
+      executor,
+      cacheStore: {
+        enabled: false,
+        async get() {
+          return undefined;
+        },
+        async set() {},
+      },
+      cacheConfig: { namespace: "test", ttlSeconds: 60 },
+    });
+
+    const userData = await fetcher("mvanhorn");
+
+    expect(prAttempts).toEqual([
+      { prCount: 80, prCursor: null },
+      { prCount: 40, prCursor: null },
+      { prCount: 40, prCursor: "cursor_1" },
+    ]);
+    expect(userData.pullRequests).toHaveLength(80);
+  });
+
+  test("stops shrinking at MIN_ADAPTIVE_PAGE_SIZE (10) and rethrows if 504 persists", async () => {
+    vi.stubEnv("GITHUB_PR_COUNT", "40");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const prCounts: number[] = [];
+    const baseExecutor = makeExecutor([]);
+
+    const executor: GitHubFetcherDependencies["executor"] = {
+      async execute<TData, TVariables extends Record<string, unknown>>(params: {
+        operationName: string;
+        query: string;
+        variables: TVariables;
+      }): Promise<TData> {
+        if (params.operationName !== "FetchUserPullRequests") {
+          return baseExecutor.execute<TData, TVariables>(params);
+        }
+
+        prCounts.push(params.variables.prCount as number);
+        throw new GitHubApiError({
+          message: "GitHub GraphQL FetchUserPullRequests returned non-JSON HTTP 504",
+          kind: "TIMEOUT",
+          status: 504,
+          rateLimit: {},
+          operationName: "FetchUserPullRequests",
+        });
+      },
+    };
+
+    const fetcher = createGitHubUserDataFetcher({
+      executor,
+      cacheStore: {
+        enabled: false,
+        async get() {
+          return undefined;
+        },
+        async set() {},
+      },
+      cacheConfig: { namespace: "test", ttlSeconds: 60 },
+    });
+
+    await expect(fetcher("heavyuser")).rejects.toMatchObject({
+      status: 504,
+      kind: "TIMEOUT",
+    });
+    expect(prCounts).toEqual([40, 20, 10]);
   });
 });

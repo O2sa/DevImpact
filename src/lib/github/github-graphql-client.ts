@@ -263,10 +263,25 @@ type GitHubGraphQLClientOptions = {
   fetchImpl?: typeof fetch;
 };
 
+export function isPageSizeReducibleError(error: unknown): boolean {
+  if (!(error instanceof GitHubApiError)) {
+    return false;
+  }
+
+  return (
+    error.status === 502 ||
+    error.status === 504 ||
+    error.status === 408 ||
+    error.kind === "TIMEOUT" ||
+    error.kind === "RESOURCE_LIMIT"
+  );
+}
+
 type ExecuteQueryParams<TVariables extends Record<string, unknown>> = {
   operationName: string;
   query: string;
   variables: TVariables;
+  skipRetryOnPageSizeError?: boolean;
 };
 
 function summarizeNonJsonBody(rawText: string): string {
@@ -306,7 +321,10 @@ export class GitHubGraphQLClient {
         return await this.executeOnce<TData, TVariables>(params);
       } catch (error: unknown) {
         const normalizedError = this.normalizeError(error, params.operationName);
-        const shouldRetry = normalizedError.retriable && attempt < this.maxRetries;
+        const fastFailForPageShrink =
+          params.skipRetryOnPageSizeError === true && isPageSizeReducibleError(normalizedError);
+        const shouldRetry =
+          !fastFailForPageShrink && normalizedError.retriable && attempt < this.maxRetries;
 
         if (!shouldRetry) {
           throw normalizedError;
