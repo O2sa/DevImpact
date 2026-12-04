@@ -428,4 +428,33 @@ describe("LeaderboardTable pagination", () => {
 
     expect(screen.getByText("Showing 1–100 of 150")).toBeDefined();
   });
+
+  test("renders canonical /user links without ?country", () => {
+    render(
+      <LeaderboardTable
+        users={[
+          {
+            username: "alice",
+            name: "Alice",
+            avatarUrl: "https://example.com/alice.png",
+            impactRank: 1,
+            finalScore: 80,
+            repoScore: 30,
+            prScore: 20,
+            contributionScore: 40,
+          },
+        ]}
+        failedUsers={[]}
+        title="Worldwide"
+        totalFromSource={1}
+        usersProcessed={1}
+      />,
+    );
+
+    const profileLinks = screen.getAllByRole("link", { name: "Alice" });
+    expect(profileLinks).toHaveLength(2);
+    for (const link of profileLinks) {
+      expect(link.getAttribute("href")).toBe("/user/alice");
+    }
+  });
 });
