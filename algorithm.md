@@ -2,6 +2,8 @@
 
 > [!NOTE]
 > This document describes the mathematical algorithm pseudocode. The production implementation is located in [`src/features/scoring/services/score-engine.ts`](src/features/scoring/services/score-engine.ts) with corresponding unit tests in [`src/features/scoring/tests/`](src/features/scoring/tests/).
+>
+> For the live website documentation reflecting active build-time limits, caching, and leaderboard schedules, see `/scoring-methodology` ([`src/app/[locale]/scoring-methodology/page.tsx`](src/app/[locale]/scoring-methodology/page.tsx)) and its sections: `#scoring-flow`, `#score-calculation`, `#penalties-caps`, `#data-updates`, and `#freshness-limits`.
 
 ### 🧠 Main
 
@@ -31,9 +33,9 @@
     contributionScore = calculateContributionScore(contributions)
 
     finalScore =
-        repoScore * 0.4 +
-        prScore * 0.4 +
-        contributionScore * 0.2
+        repoScore * 0.45 +
+        prScore * 0.45 +
+        contributionScore * 0.10
 
     RETURN finalScore
 ```
