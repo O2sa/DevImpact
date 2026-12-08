@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
   METHODOLOGY_SECTION_IDS,
   formatCacheDurationDays,
-  formatCronSchedule,
   getMethodologyConfig,
 } from "../services/methodology-config";
 
@@ -46,10 +45,8 @@ describe("methodology-config", () => {
       cacheTtlDays: 7,
     });
     expect(config.leaderboard).toEqual({
-      cronSchedule: "0 0 * * *",
+      pageRevalidateHours: 1,
       userStaleDays: 30,
-      seedLimit: 256,
-      refreshLimit: 500,
       countryDisplayLimit: 500,
       worldwideDisplayLimit: 100,
     });
@@ -64,10 +61,7 @@ describe("methodology-config", () => {
       GITHUB_USER_STALE_DAYS: "7",
       REDIS_ENABLED: "true",
       REDIS_CACHE_TTL_SECONDS: "172800",
-      LEADERBOARD_CRON_SCHEDULE: "0 17 * * *",
       LEADERBOARD_USER_STALE_DAYS: "21",
-      LEADERBOARD_SEED_LIMIT: "128",
-      LEADERBOARD_REFRESH_LIMIT: "250",
       LEADERBOARD_DISPLAY_LIMIT: "300",
       WORLDWIDE_LEADERBOARD_DISPLAY_LIMIT: "0",
     });
@@ -85,10 +79,8 @@ describe("methodology-config", () => {
       cacheTtlDays: 2,
     });
     expect(config.leaderboard).toEqual({
-      cronSchedule: "0 17 * * *",
+      pageRevalidateHours: 1,
       userStaleDays: 21,
-      seedLimit: 128,
-      refreshLimit: 250,
       countryDisplayLimit: 300,
       worldwideDisplayLimit: 100, // 0 falls back to default 100
     });
@@ -103,10 +95,7 @@ describe("methodology-config", () => {
       userStaleDays: 10,
       cacheEnabled: true,
       cacheTtlSeconds: 259200,
-      leaderboardCronSchedule: "0 6 * * *",
       leaderboardUserStaleDays: 15,
-      leaderboardSeedLimit: 200,
-      leaderboardRefreshLimit: 400,
       countryDisplayLimit: 350,
       worldwideDisplayLimit: 75,
     });
@@ -126,14 +115,6 @@ describe("methodology-config", () => {
     expect(serialized).not.toContain("postgresql://");
     expect(serialized).not.toContain("redis://");
     expect(serialized).not.toContain("GITHUB_REPO_COUNT");
-  });
-
-  test("formats cron schedules cleanly in English and Arabic", () => {
-    expect(formatCronSchedule("0 0 * * *", "en")).toBe("Daily at 00:00 UTC");
-    expect(formatCronSchedule("0 17 * * *", "en")).toBe("Daily at 17:00 UTC");
-    expect(formatCronSchedule("0 */6 * * *", "en")).toBe("Every 6 hours (UTC)");
-    expect(formatCronSchedule("0 0 * * *", "ar")).toContain("00:00");
-    expect(formatCronSchedule("15 4 * * 1", "en")).toBe("Schedule: 15 4 * * 1 (UTC)");
   });
 
   test("formats cache duration days cleanly", () => {
