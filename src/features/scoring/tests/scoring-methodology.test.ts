@@ -21,8 +21,49 @@ const REQUIRED_METHODLOGY_KEYS = [
   "methodology.sections.signals.title",
 ] as const;
 
+const REQUIRED_EXTENDED_KEYS = [
+  "footer.methodology",
+  "methodology.anchor.copy",
+  "methodology.anchor.copied",
+  "methodology.nav.flow",
+  "methodology.nav.calculation",
+  "methodology.nav.penalties",
+  "methodology.nav.dataUpdates",
+  "methodology.nav.limits",
+  "methodology.flow.summary",
+  "methodology.sections.weights.formulaDynamic",
+  "methodology.sections.weights.repoWeightDynamic",
+  "methodology.sections.weights.prWeightDynamic",
+  "methodology.sections.weights.contributionWeightDynamic",
+  "methodology.sections.diminishing.repoDynamic",
+  "methodology.sections.adjustments.forkDynamic",
+  "methodology.sections.adjustments.activityDynamic",
+  "methodology.sections.adjustments.sizeDynamic",
+  "methodology.sections.adjustments.zeroCommentDynamic",
+  "methodology.sections.adjustments.contributionCapDynamic",
+  "methodology.sections.normalization.constantsDynamic",
+  "methodology.sections.dataUpdates.title",
+  "methodology.sections.dataUpdates.description",
+  "methodology.sections.dataUpdates.onDemand",
+  "methodology.sections.dataUpdates.cacheActive",
+  "methodology.sections.dataUpdates.cacheDisabled",
+  "methodology.sections.dataUpdates.leaderboardSchedule",
+  "methodology.sections.dataUpdates.leaderboardWindow",
+  "methodology.sections.limits.title",
+  "methodology.sections.limits.description",
+  "methodology.sections.limits.repos",
+  "methodology.sections.limits.prs",
+  "methodology.sections.limits.community",
+  "methodology.sections.limits.leaderboardDisplay",
+] as const;
+
 function expectLocaleKeys(locale: Record<string, string>) {
   for (const key of REQUIRED_METHODLOGY_KEYS) {
+    expect(locale[key]).toBeTypeOf("string");
+    expect(locale[key]?.trim().length).toBeGreaterThan(0);
+  }
+
+  for (const key of REQUIRED_EXTENDED_KEYS) {
     expect(locale[key]).toBeTypeOf("string");
     expect(locale[key]?.trim().length).toBeGreaterThan(0);
   }
