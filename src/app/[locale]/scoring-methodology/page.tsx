@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { JsonLd } from "@/components/seo/json-ld";
 import {
   ScoringMethodologyPageClient,
-  formatCronSchedule,
   getMethodologyConfig,
   type MethodologyConfig,
 } from "@/features/scoring";
@@ -43,7 +42,6 @@ function buildMethodologyFaqSchema(config: MethodologyConfig) {
   const repoWeight = (config.weights.repoPct / 100).toFixed(2);
   const prWeight = (config.weights.prPct / 100).toFixed(2);
   const contributionWeight = (config.weights.contributionPct / 100).toFixed(2);
-  const cadence = formatCronSchedule(config.leaderboard.cronSchedule, "en");
   const cacheClause = config.freshness.cacheEnabled
     ? ` (with ${config.freshness.cacheTtlDays}-day response caching)`
     : "";
@@ -81,7 +79,7 @@ function buildMethodologyFaqSchema(config: MethodologyConfig) {
         name: "How often are DevImpact scores and leaderboards updated?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: `On-demand developer lookups reuse stored profiles for up to ${config.freshness.userStaleDays} days${cacheClause}. Public leaderboards run on a ${cadence} schedule, refreshing up to ${config.leaderboard.refreshLimit} profiles older than ${config.leaderboard.userStaleDays} days per run.`,
+          text: `On-demand developer lookups reuse stored profiles for up to ${config.freshness.userStaleDays} days${cacheClause}. Leaderboard pages refresh every ${config.leaderboard.pageRevalidateHours} hour, and stored leaderboard profiles stay fresh for ${config.leaderboard.userStaleDays} days before recalculation on country rotation.`,
         },
       },
     ],

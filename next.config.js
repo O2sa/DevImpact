@@ -59,20 +59,9 @@ function buildMethodologyConfigJson(env) {
     ),
     cacheEnabled,
     cacheTtlSeconds,
-    leaderboardCronSchedule:
-      (env.LEADERBOARD_CRON_SCHEDULE && env.LEADERBOARD_CRON_SCHEDULE.trim()) ||
-      methodologyDefaults.leaderboard.cronScheduleDefault,
     leaderboardUserStaleDays: parsePositiveInt(
       env.LEADERBOARD_USER_STALE_DAYS,
       methodologyDefaults.leaderboard.userStaleDaysDefault,
-    ),
-    leaderboardSeedLimit: parsePositiveInt(
-      env.LEADERBOARD_SEED_LIMIT,
-      methodologyDefaults.leaderboard.seedLimitDefault,
-    ),
-    leaderboardRefreshLimit: parsePositiveInt(
-      env.LEADERBOARD_REFRESH_LIMIT,
-      methodologyDefaults.leaderboard.refreshLimitDefault,
     ),
     countryDisplayLimit: parsePositiveInt(
       env.LEADERBOARD_DISPLAY_LIMIT,

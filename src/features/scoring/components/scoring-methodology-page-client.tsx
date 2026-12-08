@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "@/components/providers/language-provider";
 import {
   METHODOLOGY_SECTION_IDS,
-  formatCronSchedule,
   getMethodologyConfig,
   type MethodologyConfig,
 } from "../services/methodology-config";
@@ -17,7 +16,7 @@ type Props = {
 };
 
 export function ScoringMethodologyPageClient({ config = getMethodologyConfig() }: Props) {
-  const { t, locale } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -36,7 +35,6 @@ export function ScoringMethodologyPageClient({ config = getMethodologyConfig() }
     router.push("/");
   };
 
-  const cronCadence = formatCronSchedule(config.leaderboard.cronSchedule, locale);
   const repoWeightDecimal = (config.weights.repoPct / 100).toFixed(2);
   const prWeightDecimal = (config.weights.prPct / 100).toFixed(2);
   const contributionWeightDecimal = (config.weights.contributionPct / 100).toFixed(2);
@@ -199,12 +197,10 @@ export function ScoringMethodologyPageClient({ config = getMethodologyConfig() }
                   staleDays: config.freshness.userStaleDays,
                 }),
             t("methodology.sections.dataUpdates.leaderboardSchedule", {
-              cadence: cronCadence,
-              seedLimit: config.leaderboard.seedLimit,
+              hours: config.leaderboard.pageRevalidateHours,
             }),
             t("methodology.sections.dataUpdates.leaderboardWindow", {
               staleDays: config.leaderboard.userStaleDays,
-              refreshLimit: config.leaderboard.refreshLimit,
             }),
           ]}
         />

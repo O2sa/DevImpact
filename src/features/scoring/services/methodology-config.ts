@@ -1,4 +1,3 @@
-import type { Locale } from "@/lib/i18n";
 import defaults from "./methodology-config-defaults.json";
 import { COMMUNITY_CAP_RATIO, SCORE_NORMALIZATION_K, SCORING_WEIGHTS } from "./scoring-constants";
 
@@ -18,10 +17,7 @@ export type BakedOperationalConfig = {
   userStaleDays: number;
   cacheEnabled: boolean;
   cacheTtlSeconds: number;
-  leaderboardCronSchedule: string;
   leaderboardUserStaleDays: number;
-  leaderboardSeedLimit: number;
-  leaderboardRefreshLimit: number;
   countryDisplayLimit: number;
   worldwideDisplayLimit: number;
 };
@@ -63,10 +59,8 @@ export type MethodologyConfig = {
     cacheTtlDays: number;
   };
   leaderboard: {
-    cronSchedule: string;
+    pageRevalidateHours: number;
     userStaleDays: number;
-    seedLimit: number;
-    refreshLimit: number;
     countryDisplayLimit: number;
     worldwideDisplayLimit: number;
   };
@@ -95,28 +89,6 @@ function parseBooleanFlag(raw: string | undefined): boolean | undefined {
 /** Converts a cache TTL in seconds to whole days (minimum 1 day). */
 export function formatCacheDurationDays(ttlSeconds: number): number {
   return Math.max(1, Math.round(ttlSeconds / 86_400));
-}
-
-/** Formats common 5-field UTC cron expressions into plain English or Arabic text. */
-export function formatCronSchedule(cron: string, locale: Locale = "en"): string {
-  const trimmed = cron.trim();
-  const dailyMatch = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(trimmed);
-  if (dailyMatch) {
-    const minute = dailyMatch[1].padStart(2, "0");
-    const hour = dailyMatch[2].padStart(2, "0");
-    const time = `${hour}:${minute}`;
-    return locale === "ar" ? `يوميًا الساعة ${time} بتوقيت UTC` : `Daily at ${time} UTC`;
-  }
-
-  const everyHoursMatch = /^0\s+\*\/(\d+)\s+\*\s+\*\s+\*$/.exec(trimmed);
-  if (everyHoursMatch) {
-    const hours = Number.parseInt(everyHoursMatch[1], 10);
-    if (Number.isFinite(hours) && hours > 0) {
-      return locale === "ar" ? `كل ${hours} ساعات (UTC)` : `Every ${hours} hours (UTC)`;
-    }
-  }
-
-  return locale === "ar" ? `الجدول: ${trimmed} (UTC)` : `Schedule: ${trimmed} (UTC)`;
 }
 
 function resolveOperationalFromEnv(
@@ -159,19 +131,9 @@ function resolveOperationalFromEnv(
     ),
     cacheEnabled,
     cacheTtlSeconds,
-    leaderboardCronSchedule:
-      env.LEADERBOARD_CRON_SCHEDULE?.trim() || defaults.leaderboard.cronScheduleDefault,
     leaderboardUserStaleDays: parsePositiveInt(
       env.LEADERBOARD_USER_STALE_DAYS,
       defaults.leaderboard.userStaleDaysDefault,
-    ),
-    leaderboardSeedLimit: parsePositiveInt(
-      env.LEADERBOARD_SEED_LIMIT,
-      defaults.leaderboard.seedLimitDefault,
-    ),
-    leaderboardRefreshLimit: parsePositiveInt(
-      env.LEADERBOARD_REFRESH_LIMIT,
-      defaults.leaderboard.refreshLimitDefault,
     ),
     countryDisplayLimit: parsePositiveInt(
       env.LEADERBOARD_DISPLAY_LIMIT,
@@ -196,10 +158,7 @@ function parseBakedConfig(raw: string | undefined): BakedOperationalConfig | nul
       typeof parsed.userStaleDays === "number" &&
       typeof parsed.cacheEnabled === "boolean" &&
       typeof parsed.cacheTtlSeconds === "number" &&
-      typeof parsed.leaderboardCronSchedule === "string" &&
       typeof parsed.leaderboardUserStaleDays === "number" &&
-      typeof parsed.leaderboardSeedLimit === "number" &&
-      typeof parsed.leaderboardRefreshLimit === "number" &&
       typeof parsed.countryDisplayLimit === "number" &&
       typeof parsed.worldwideDisplayLimit === "number"
     ) {
@@ -263,10 +222,8 @@ export function getMethodologyConfig(env?: Record<string, string | undefined>): 
       cacheTtlDays: formatCacheDurationDays(operational.cacheTtlSeconds),
     },
     leaderboard: {
-      cronSchedule: operational.leaderboardCronSchedule,
+      pageRevalidateHours: defaults.leaderboard.pageRevalidateHours,
       userStaleDays: operational.leaderboardUserStaleDays,
-      seedLimit: operational.leaderboardSeedLimit,
-      refreshLimit: operational.leaderboardRefreshLimit,
       countryDisplayLimit: operational.countryDisplayLimit,
       worldwideDisplayLimit: operational.worldwideDisplayLimit,
     },

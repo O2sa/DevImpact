@@ -11,10 +11,8 @@
     "cacheTtlSecondsMax": 31536000
   },
   "leaderboard": {
-    "cronScheduleDefault": "0 0 * * *",
+    "pageRevalidateHours": 1,
     "userStaleDaysDefault": 30,
-    "seedLimitDefault": 256,
-    "refreshLimitDefault": 500,
     "countryDisplayLimitDefault": 500,
     "worldwideDisplayLimitDefault": 100
   }

@@ -20,7 +20,7 @@ describe("ScoringMethodologyPageClient", () => {
     cleanup();
   });
 
-  test("renders all anchored sections with live config numbers and no env var names", () => {
+  test("renders all anchored sections with live config numbers and omits cron/seed/refresh internals", () => {
     const config = getMethodologyConfig({
       GITHUB_REPO_COUNT: "77",
       GITHUB_PR_COUNT: "222",
@@ -56,11 +56,16 @@ describe("ScoringMethodologyPageClient", () => {
     expect(text).toContain("19");
     expect(text).toContain("9 days");
     expect(text).toContain("5 days");
-    expect(text).toContain("Daily at 17:00 UTC");
-    expect(text).toContain("180");
-    expect(text).toContain("320");
+    expect(text).toContain("every 1 hour");
+    expect(text).toContain("25 days");
     expect(text).toContain("450");
     expect(text).toContain("85");
+
+    // Cron schedule and worker seed/refresh counts must not appear
+    expect(text).not.toContain("17:00 UTC");
+    expect(text).not.toContain("00:00 UTC");
+    expect(text).not.toContain("180");
+    expect(text).not.toContain("320");
 
     // Internal env var names must never appear
     expect(text).not.toContain("GITHUB_REPO_COUNT");
@@ -109,14 +114,13 @@ describe("ScoringMethodologyPageClient", () => {
     });
   });
 
-  test("page renders dynamic FAQ JSON-LD with active config values", () => {
+  test("page renders dynamic FAQ JSON-LD with active config values and no cron/seed internals", () => {
+    vi.stubEnv("NEXT_PUBLIC_METHODOLOGY_CONFIG", "");
     vi.stubEnv("GITHUB_REPO_COUNT", "64");
     vi.stubEnv("GITHUB_USER_STALE_DAYS", "11");
     vi.stubEnv("REDIS_ENABLED", "true");
     vi.stubEnv("REDIS_CACHE_TTL_SECONDS", "259200");
-    vi.stubEnv("LEADERBOARD_CRON_SCHEDULE", "0 14 * * *");
     vi.stubEnv("LEADERBOARD_USER_STALE_DAYS", "20");
-    vi.stubEnv("LEADERBOARD_REFRESH_LIMIT", "275");
 
     const { container } = render(
       <LanguageProvider initialLocale="en">
@@ -139,9 +143,9 @@ describe("ScoringMethodologyPageClient", () => {
     expect(combinedAnswers).toContain("64");
     expect(combinedAnswers).toContain("11 days");
     expect(combinedAnswers).toContain("3-day response caching");
-    expect(combinedAnswers).toContain("Daily at 14:00 UTC");
-    expect(combinedAnswers).toContain("275");
+    expect(combinedAnswers).toContain("every 1 hour");
     expect(combinedAnswers).toContain("20 days");
+    expect(combinedAnswers).not.toContain("UTC");
     expect(combinedAnswers).not.toContain("GITHUB_REPO_COUNT");
     expect(combinedAnswers).not.toContain("LEADERBOARD_CRON_SCHEDULE");
   });
