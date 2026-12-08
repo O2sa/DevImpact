@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "@/components/providers/language-provider";
+import { Link } from "@/components/ui/link";
 import { cn } from "@/utils/cn";
 import { GithubLink } from "./github-link";
 
@@ -44,7 +45,15 @@ export function AppFooter() {
             >
               {t("footer.note")}
             </p>
-            <GithubLink variant="prominent" />
+            <div className="flex flex-wrap items-center justify-center gap-4 md:justify-end">
+              <Link
+                href="/scoring-methodology"
+                className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
+              >
+                {t("footer.methodology")}
+              </Link>
+              <GithubLink variant="prominent" />
+            </div>
           </div>
         </div>
 
