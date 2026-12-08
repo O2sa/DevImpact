@@ -59,6 +59,16 @@ DevImpact focuses on:
 
 ## 🧠 Scoring System Overview
 
+> [!NOTE]
+> **Live Scoring & Data Updates Reference:** The live website automatically reflects the deployment's active configuration values (implementation in [`src/app/[locale]/scoring-methodology/page.tsx`](src/app/[locale]/scoring-methodology/page.tsx)):
+>
+> - `/scoring-methodology` — Full Scoring & Data Methodology
+> - `/scoring-methodology#scoring-flow` — End-to-end scoring pipeline overview
+> - `/scoring-methodology#score-calculation` — Formulas, weights & normalization
+> - `/scoring-methodology#penalties-caps` — Anti-gaming adjustments & caps
+> - `/scoring-methodology#data-updates` — Refresh windows, caching & leaderboard schedule
+> - `/scoring-methodology#freshness-limits` — Active GitHub fetch & display limits
+
 Each developer is evaluated using three main scores:
 
 ### 📦 Repo Score (Builder Impact)
