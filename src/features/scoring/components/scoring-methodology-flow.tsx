@@ -1,7 +1,12 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTranslation } from "@/components/providers/language-provider";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  METHODOLOGY_SECTION_IDS,
+  getMethodologyConfig,
+  type MethodologyConfig,
+} from "../services/methodology-config";
 
 export const SCORING_FLOW_STEP_KEYS = [
   "methodology.flow.step.collect",
@@ -41,13 +46,28 @@ function toPercent(value: number, total: number): string {
   return `${(value / total) * 100}%`;
 }
 
-export function ScoringMethodologyFlow() {
+type Props = {
+  id?: string;
+  config?: MethodologyConfig;
+};
+
+export function ScoringMethodologyFlow({
+  id = METHODOLOGY_SECTION_IDS.flow,
+  config = getMethodologyConfig(),
+}: Props) {
   const { t } = useTranslation();
 
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-28">
       <CardHeader>
         <CardTitle>{t("methodology.flow.title")}</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          {t("methodology.flow.summary", {
+            repoPct: config.weights.repoPct,
+            prPct: config.weights.prPct,
+            contributionPct: config.weights.contributionPct,
+          })}
+        </p>
       </CardHeader>
       <CardContent>
         <div className="relative mx-auto w-full max-w-5xl overflow-hidden rounded-xl border border-border bg-background/40">
