@@ -149,4 +149,26 @@ describe("ScoringMethodologyPageClient", () => {
     expect(combinedAnswers).not.toContain("GITHUB_REPO_COUNT");
     expect(combinedAnswers).not.toContain("LEADERBOARD_CRON_SCHEDULE");
   });
+
+  test("ScoringMethodologyFlow uses natural responsive layout instead of fixed-aspect absolute boxes", () => {
+    const config = getMethodologyConfig({});
+    const { container } = render(
+      <LanguageProvider initialLocale="en">
+        <ScoringMethodologyPageClient config={config} />
+      </LanguageProvider>,
+    );
+
+    const flowSection = container.querySelector(`#${METHODOLOGY_SECTION_IDS.flow}`);
+    expect(flowSection).not.toBeNull();
+
+    // Must not use fixed aspect-ratio paddingBottom or absolute percentage-height boxes that clip on mobile
+    expect(flowSection?.querySelector('[style*="padding-bottom"]')).toBeNull();
+    expect(flowSection?.querySelector('[style*="height:"]')).toBeNull();
+
+    // All 7 steps should render visibly without line-clamp truncation
+    for (let i = 1; i <= 7; i += 1) {
+      expect(screen.getByText(`Step ${i}`)).toBeInTheDocument();
+    }
+    expect(flowSection?.querySelector(".line-clamp-2")).toBeNull();
+  });
 });
