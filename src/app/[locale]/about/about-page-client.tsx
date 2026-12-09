@@ -3,14 +3,17 @@
 import { ArrowLeft, ArrowRight, Check, Link2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "@/components/providers/language-provider";
+import { Avatar } from "@/components/ui/avatar";
 import { Link } from "@/components/ui/link";
 import { useClipboardCopy } from "@/hooks";
+import type { AboutContributor } from "./contributors";
 
 export const ABOUT_SECTION_IDS = {
   why: "why-devimpact",
   goals: "goals",
   values: "values",
   openSource: "open-source",
+  contributors: "contributors",
 } as const;
 
 type TopicHeadingProps = {
@@ -58,16 +61,22 @@ function TopicHeading({ id, title }: TopicHeadingProps) {
   );
 }
 
-export function AboutPageClient() {
+type AboutPageClientProps = {
+  contributors?: AboutContributor[];
+};
+
+export function AboutPageClient({ contributors = [] }: AboutPageClientProps) {
   const { t } = useTranslation();
-  const githubRepoUrl =
-    process.env.NEXT_PUBLIC_GITHUB_REPO_URL || "https://github.com/O2sa/DevImpact";
+  const githubRepoUrl = (
+    process.env.NEXT_PUBLIC_GITHUB_REPO_URL || "https://github.com/O2sa/DevImpact"
+  ).replace(/\/$/, "");
 
   const tocItems = [
     { id: ABOUT_SECTION_IDS.why, label: t("about.why.title") },
     { id: ABOUT_SECTION_IDS.goals, label: t("about.goals.title") },
     { id: ABOUT_SECTION_IDS.values, label: t("about.values.title") },
     { id: ABOUT_SECTION_IDS.openSource, label: t("about.openSource.title") },
+    { id: ABOUT_SECTION_IDS.contributors, label: t("about.contributors.title") },
   ];
 
   const goalItems = [
@@ -191,6 +200,43 @@ export function AboutPageClient() {
               className="inline-flex items-center gap-1.5 text-foreground/85 underline-offset-4 hover:text-primary hover:underline"
             >
               <span>{t("about.cta.github")}</span>
+            </a>
+          </div>
+        </section>
+
+        <section id={ABOUT_SECTION_IDS.contributors} className="scroll-mt-28 space-y-5 py-10">
+          <TopicHeading id={ABOUT_SECTION_IDS.contributors} title={t("about.contributors.title")} />
+          <p className="text-base leading-7 text-muted-foreground">
+            {t("about.contributors.intro")}
+          </p>
+
+          {contributors.length > 0 ? (
+            <ul className="flex flex-wrap gap-3">
+              {contributors.map((contributor) => (
+                <li key={contributor.login}>
+                  <Link
+                    href={`/user/${encodeURIComponent(contributor.login)}`}
+                    className="inline-flex items-center gap-2.5 rounded-full border border-border/80 bg-background py-1.5 pe-3.5 ps-1.5 text-sm transition-colors hover:border-primary/50 hover:bg-muted/60"
+                  >
+                    <Avatar src={contributor.avatarUrl} alt={contributor.login} size={28} />
+                    <span className="font-medium text-foreground">@{contributor.login}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t("about.contributors.commits", { count: contributor.contributions })}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div>
+            <a
+              href={`${githubRepoUrl}/graphs/contributors`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {t("about.contributors.viewAll")}
             </a>
           </div>
         </section>

@@ -56,7 +56,7 @@ DevImpact focuses on:
 - ✅ Fair comparison between developers
 
 > [!NOTE]
-> **Platform Goals & Values:** Read more on the live website at `/about` (`#why-devimpact`, `#goals`, `#values`, `#open-source`).
+> **Platform Goals & Values:** Read more on the live website at `/about` (`#why-devimpact`, `#goals`, `#values`, `#open-source`, `#contributors`).
 
 ---
 

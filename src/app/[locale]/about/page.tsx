@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { JsonLd } from "@/components/seo/json-ld";
 import { toAbsoluteUrl } from "@/lib/seo";
 import { AboutPageClient } from "./about-page-client";
+import { getBuildTimeContributors } from "./contributors";
 
 export const metadata: Metadata = {
   title: "About DevImpact",
@@ -67,11 +68,13 @@ const breadcrumbSchema = {
   ],
 };
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const contributors = await getBuildTimeContributors();
+
   return (
     <>
       <JsonLd data={[aboutPageSchema, breadcrumbSchema]} />
-      <AboutPageClient />
+      <AboutPageClient contributors={contributors} />
     </>
   );
 }
