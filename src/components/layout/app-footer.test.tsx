@@ -35,6 +35,13 @@ describe("AppFooter methodology link", () => {
 
     const links = screen.getAllByRole("link").map((el) => el.getAttribute("href"));
 
+    expect(links).toContain("/about");
+    expect(links.filter((href) => href === "/about")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /about devimpact/i })).toHaveAttribute(
+      "href",
+      "/about",
+    );
+
     expect(links).toContain("/scoring-methodology");
     expect(links.filter((href) => href === "/scoring-methodology")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /scoring & data updates/i })).toHaveAttribute(
