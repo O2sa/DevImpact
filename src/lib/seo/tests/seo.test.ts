@@ -54,6 +54,7 @@ describe("seo routes", () => {
     const urls = result.map((entry) => entry.url);
 
     expect(urls).toContain("http://localhost:3000/");
+    expect(urls).toContain("http://localhost:3000/about");
     expect(urls).toContain("http://localhost:3000/scoring-methodology");
   });
 });

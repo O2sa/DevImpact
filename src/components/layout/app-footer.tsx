@@ -47,6 +47,12 @@ export function AppFooter() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 md:justify-end">
               <Link
+                href="/about"
+                className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
+              >
+                {t("footer.about")}
+              </Link>
+              <Link
                 href="/scoring-methodology"
                 className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
               >
