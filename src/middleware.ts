@@ -50,6 +50,8 @@ export function middleware(request: NextRequest) {
       status: 307,
       headers: {
         "Cache-Control": "private, no-cache, no-store, must-revalidate",
+        "Cloudflare-CDN-Cache-Control": "private, no-store",
+        "CDN-Cache-Control": "private, no-store",
       },
     });
   }
@@ -58,7 +60,22 @@ export function middleware(request: NextRequest) {
   const rewriteUrl = request.nextUrl.clone();
   rewriteUrl.pathname = `/${DEFAULT_LOCALE}${pathname === "/" ? "" : pathname}`;
 
-  return NextResponse.rewrite(rewriteUrl);
+  const response = NextResponse.rewrite(rewriteUrl);
+  if (pathname === "/") {
+    response.headers.set(
+      "Cloudflare-CDN-Cache-Control",
+      "public, max-age=604800, stale-while-revalidate=86400",
+    );
+    response.headers.set(
+      "CDN-Cache-Control",
+      "public, max-age=604800, stale-while-revalidate=86400",
+    );
+    response.headers.set(
+      "Cache-Control",
+      "public, max-age=300, s-maxage=604800, stale-while-revalidate=86400",
+    );
+  }
+  return response;
 }
 
 // Run only on routes that produce HTML or read the cookie. Skip Next.js

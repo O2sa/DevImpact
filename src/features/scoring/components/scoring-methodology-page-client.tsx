@@ -23,7 +23,7 @@ export function ScoringMethodologyPageClient({ config = getMethodologyConfig() }
   const handleBack = () => {
     const query = searchParams.toString();
     if (query) {
-      router.push(`/?${query}`);
+      router.push(`/compare?${query}`);
       return;
     }
 
@@ -32,7 +32,7 @@ export function ScoringMethodologyPageClient({ config = getMethodologyConfig() }
       return;
     }
 
-    router.push("/");
+    router.push("/compare");
   };
 
   const repoWeightDecimal = (config.weights.repoPct / 100).toFixed(2);

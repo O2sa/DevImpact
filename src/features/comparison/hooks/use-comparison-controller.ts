@@ -233,7 +233,7 @@ export function useComparisonController() {
 
     const requestPromise = (async () => {
       if (options.updateUrl !== false) {
-        router.push(`/?${createComparisonQuery(request)}`, { scroll: false });
+        router.push(`/compare?${createComparisonQuery(request)}`, { scroll: false });
       }
 
       setLoading(true);
@@ -425,7 +425,7 @@ export function useComparisonController() {
     setUsername1("");
     setUsername2("");
     setSelectedLanguages([]);
-    router.push("/", { scroll: false });
+    router.push("/compare", { scroll: false });
   };
 
   const swapUsers = () => {
@@ -436,7 +436,7 @@ export function useComparisonController() {
 
     setUsername1(nextUsername1);
     setUsername2(nextUsername2);
-    router.push(`/?${createComparisonQuery(nextRequest)}`, { scroll: false });
+    router.push(`/compare?${createComparisonQuery(nextRequest)}`, { scroll: false });
 
     setData((current) =>
       current ? reconcileComparisonData(current, nextRequest.fetchKey, nextRequest) : current,

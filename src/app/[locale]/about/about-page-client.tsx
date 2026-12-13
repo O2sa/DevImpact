@@ -175,7 +175,7 @@ export function AboutPageClient({ contributors = [] }: AboutPageClientProps) {
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 pt-2 text-sm font-semibold">
             <Link
-              href="/"
+              href="/compare"
               className="inline-flex items-center gap-1.5 text-primary underline-offset-4 hover:underline"
             >
               <span>{t("about.cta.compare")}</span>

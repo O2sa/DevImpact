@@ -232,3 +232,128 @@ describe("DatabaseStore system_logs persistence", () => {
     expect(mockQuery.mock.calls[1][1]).toEqual([90]);
   });
 });
+
+describe("DatabaseStore home observatory aggregations", () => {
+  let store: DatabaseStore;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store = new DatabaseStore();
+  });
+
+  test("getPlatformPulseStats aggregates single-scan counts and averages", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          total_developers: "1500",
+          active_countries: "42",
+          avg_repo_score: "120.5",
+          avg_pr_score: "240.25",
+          avg_contribution_score: "60",
+          avg_final_score: "168.3",
+          max_final_score: "980",
+        },
+      ],
+      rowCount: 1,
+    });
+
+    const stats = await store.getPlatformPulseStats();
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query] = mockQuery.mock.calls[0];
+    expect(query).toContain("FROM github_users");
+    expect(query).not.toContain("leaderboard_calculation");
+    expect(stats).toEqual({
+      total_developers: 1500,
+      active_countries: 42,
+      avg_repo_score: 120.5,
+      avg_pr_score: 240.25,
+      avg_contribution_score: 60,
+      avg_final_score: 168.3,
+      max_final_score: 980,
+    });
+  });
+
+  test("getTopGlobalDevelopers clamps limit and returns numeric scores", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          username: "torvalds",
+          name: "Linus Torvalds",
+          avatar_url: "https://example.com/torvalds.png",
+          country: "united_states",
+          repo_score: 500,
+          pr_score: 20,
+          contribution_score: 10,
+          final_score: 235,
+        },
+      ],
+      rowCount: 1,
+    });
+
+    const rows = await store.getTopGlobalDevelopers(500);
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("ORDER BY final_score DESC, username ASC");
+    expect(params).toEqual([100]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].final_score).toBe(235);
+  });
+
+  test("getTopCountriesStats uses CTE with DISTINCT ON (country), defaults limit to 24, and includes total_score and leader", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          country: "egypt",
+          developer_count: "85",
+          total_score: "10880",
+          avg_repo_score: "95.5",
+          avg_pr_score: "180",
+          avg_contribution_score: "40",
+          avg_final_score: "128",
+          max_final_score: "640",
+          leader_username: "leader_eg",
+          leader_name: "Egypt Leader",
+          leader_avatar_url: "https://example.com/leader_eg.png",
+          leader_repo_score: "100",
+          leader_pr_score: "300",
+          leader_contribution_score: "100",
+          leader_final_score: "190",
+        },
+      ],
+      rowCount: 1,
+    });
+
+    const rows = await store.getTopCountriesStats();
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [query, params] = mockQuery.mock.calls[0];
+    expect(query).toContain("WHERE country IS NOT NULL AND country <> ''");
+    expect(query).toContain("DISTINCT ON (country)");
+    expect(query).toContain("ORDER BY country, final_score DESC, updated_at DESC");
+    expect(query).toContain(
+      "ORDER BY ca.total_score DESC, ca.developer_count DESC, ca.country ASC",
+    );
+    expect(params).toEqual([24]);
+    expect(rows).toEqual([
+      {
+        country: "egypt",
+        developer_count: 85,
+        total_score: 10880,
+        avg_repo_score: 95.5,
+        avg_pr_score: 180,
+        avg_contribution_score: 40,
+        avg_final_score: 128,
+        max_final_score: 640,
+        leader_username: "leader_eg",
+        leader_name: "Egypt Leader",
+        leader_avatar_url: "https://example.com/leader_eg.png",
+        leader_repo_score: 100,
+        leader_pr_score: 300,
+        leader_contribution_score: 100,
+        leader_final_score: 190,
+      },
+    ]);
+  });
+});
