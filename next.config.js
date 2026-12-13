@@ -74,6 +74,21 @@ function buildMethodologyConfigJson(env) {
   });
 }
 
+const HOME_CACHE_HEADERS = [
+  {
+    key: "Cloudflare-CDN-Cache-Control",
+    value: "public, max-age=604800, stale-while-revalidate=86400",
+  },
+  {
+    key: "CDN-Cache-Control",
+    value: "public, max-age=604800, stale-while-revalidate=86400",
+  },
+  {
+    key: "Cache-Control",
+    value: "public, max-age=300, s-maxage=604800, stale-while-revalidate=86400",
+  },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
@@ -89,6 +104,12 @@ const nextConfig = {
         hostname: "avatars.githubusercontent.com",
       },
     ],
+  },
+  async headers() {
+    return ["/en", "/ar"].map((source) => ({
+      source,
+      headers: HOME_CACHE_HEADERS,
+    }));
   },
 };
 

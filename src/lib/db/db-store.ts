@@ -57,6 +57,46 @@ export type TopStaleUserRow = Pick<
   "username" | "stale_after" | "updated_at" | "final_score"
 >;
 
+export type GlobalTopDeveloperRow = Pick<
+  GitHubUserRow,
+  | "username"
+  | "name"
+  | "avatar_url"
+  | "country"
+  | "repo_score"
+  | "pr_score"
+  | "contribution_score"
+  | "final_score"
+>;
+
+export type PlatformPulseRow = {
+  total_developers: number;
+  active_countries: number;
+  avg_repo_score: number;
+  avg_pr_score: number;
+  avg_contribution_score: number;
+  avg_final_score: number;
+  max_final_score: number;
+};
+
+export type TopCountryStatRow = {
+  country: string;
+  developer_count: number;
+  total_score: number;
+  avg_repo_score: number;
+  avg_pr_score: number;
+  avg_contribution_score: number;
+  avg_final_score: number;
+  max_final_score: number;
+  leader_username: string;
+  leader_name: string | null;
+  leader_avatar_url: string;
+  leader_repo_score: number;
+  leader_pr_score: number;
+  leader_contribution_score: number;
+  leader_final_score: number;
+};
+
 export type SystemLogKind = "error" | "warn" | "cron_run";
 export type SystemLogLevel = "info" | "warn" | "error";
 export type SystemLogStatus =
@@ -185,6 +225,11 @@ function getPool(): Pool {
 
   pool = globalState.__devimpactDbPool;
   return pool;
+}
+
+function clampLimit(limit: number, fallback = 10, max = 100): number {
+  if (!Number.isFinite(limit)) return fallback;
+  return Math.max(1, Math.min(max, Math.floor(limit)));
 }
 
 // ─── DatabaseStore class ───────────────────────────────────────────────
@@ -515,6 +560,163 @@ export class DatabaseStore {
       [country, limit],
     );
     return result.rows;
+  }
+
+  // ── Home observatory aggregations ───────────────────────────────────
+
+  /**
+   * Aggregates platform-wide developer counts, country coverage,
+   * and average/max impact scores in a single scan.
+   */
+  async getPlatformPulseStats(): Promise<PlatformPulseRow> {
+    const client = getPool();
+    const result = await client.query<{
+      total_developers: number | string;
+      active_countries: number | string;
+      avg_repo_score: number | string;
+      avg_pr_score: number | string;
+      avg_contribution_score: number | string;
+      avg_final_score: number | string;
+      max_final_score: number | string;
+    }>(
+      `SELECT
+        COUNT(*)::int AS total_developers,
+        COUNT(DISTINCT country) FILTER (WHERE country IS NOT NULL AND country <> '')::int AS active_countries,
+        COALESCE(AVG(repo_score), 0)::float AS avg_repo_score,
+        COALESCE(AVG(pr_score), 0)::float AS avg_pr_score,
+        COALESCE(AVG(contribution_score), 0)::float AS avg_contribution_score,
+        COALESCE(AVG(final_score), 0)::float AS avg_final_score,
+        COALESCE(MAX(final_score), 0)::int AS max_final_score
+       FROM github_users`,
+    );
+
+    const row = result.rows[0];
+    return {
+      total_developers: Number(row?.total_developers) || 0,
+      active_countries: Number(row?.active_countries) || 0,
+      avg_repo_score: Number(row?.avg_repo_score) || 0,
+      avg_pr_score: Number(row?.avg_pr_score) || 0,
+      avg_contribution_score: Number(row?.avg_contribution_score) || 0,
+      avg_final_score: Number(row?.avg_final_score) || 0,
+      max_final_score: Number(row?.max_final_score) || 0,
+    };
+  }
+
+  /**
+   * Returns top-scoring indexed developers globally across all countries.
+   */
+  async getTopGlobalDevelopers(limit: number = 10): Promise<GlobalTopDeveloperRow[]> {
+    const client = getPool();
+    const safeLimit = clampLimit(limit);
+    const result = await client.query<GlobalTopDeveloperRow>(
+      `SELECT
+        username, name, avatar_url, country,
+        repo_score, pr_score, contribution_score, final_score
+       FROM github_users
+       ORDER BY final_score DESC, username ASC
+       LIMIT $1`,
+      [safeLimit],
+    );
+    return result.rows.map((row) => ({
+      ...row,
+      repo_score: Number(row.repo_score) || 0,
+      pr_score: Number(row.pr_score) || 0,
+      contribution_score: Number(row.contribution_score) || 0,
+      final_score: Number(row.final_score) || 0,
+    }));
+  }
+
+  /**
+   * Returns top countries ranked by total impact score and developer count,
+   * including each country's #1 top developer.
+   */
+  async getTopCountriesStats(limit: number = 24): Promise<TopCountryStatRow[]> {
+    const client = getPool();
+    const safeLimit = clampLimit(limit, 24);
+    const result = await client.query<{
+      country: string;
+      developer_count: number | string;
+      total_score: number | string;
+      avg_repo_score: number | string;
+      avg_pr_score: number | string;
+      avg_contribution_score: number | string;
+      avg_final_score: number | string;
+      max_final_score: number | string;
+      leader_username: string;
+      leader_name: string | null;
+      leader_avatar_url: string | null;
+      leader_repo_score: number | string;
+      leader_pr_score: number | string;
+      leader_contribution_score: number | string;
+      leader_final_score: number | string;
+    }>(
+      `WITH country_agg AS (
+         SELECT
+           country,
+           COUNT(*)::int AS developer_count,
+           COALESCE(SUM(final_score), 0)::float8 AS total_score,
+           COALESCE(AVG(repo_score), 0)::float8 AS avg_repo_score,
+           COALESCE(AVG(pr_score), 0)::float8 AS avg_pr_score,
+           COALESCE(AVG(contribution_score), 0)::float8 AS avg_contribution_score,
+           COALESCE(AVG(final_score), 0)::float8 AS avg_final_score,
+           COALESCE(MAX(final_score), 0)::int AS max_final_score
+         FROM github_users
+         WHERE country IS NOT NULL AND country <> ''
+         GROUP BY country
+       ),
+       country_leaders AS (
+         SELECT DISTINCT ON (country)
+           country,
+           username AS leader_username,
+           name AS leader_name,
+           avatar_url AS leader_avatar_url,
+           repo_score AS leader_repo_score,
+           pr_score AS leader_pr_score,
+           contribution_score AS leader_contribution_score,
+           final_score AS leader_final_score
+         FROM github_users
+         WHERE country IS NOT NULL AND country <> ''
+         ORDER BY country, final_score DESC, updated_at DESC, username ASC
+       )
+       SELECT
+         ca.country,
+         ca.developer_count,
+         ca.total_score,
+         ca.avg_repo_score,
+         ca.avg_pr_score,
+         ca.avg_contribution_score,
+         ca.avg_final_score,
+         ca.max_final_score,
+         cl.leader_username,
+         cl.leader_name,
+         cl.leader_avatar_url,
+         cl.leader_repo_score,
+         cl.leader_pr_score,
+         cl.leader_contribution_score,
+         cl.leader_final_score
+       FROM country_agg ca
+       JOIN country_leaders cl ON cl.country = ca.country
+       ORDER BY ca.total_score DESC, ca.developer_count DESC, ca.country ASC
+       LIMIT $1`,
+      [safeLimit],
+    );
+    return result.rows.map((row) => ({
+      country: row.country,
+      developer_count: Number(row.developer_count) || 0,
+      total_score: Number(row.total_score) || 0,
+      avg_repo_score: Number(row.avg_repo_score) || 0,
+      avg_pr_score: Number(row.avg_pr_score) || 0,
+      avg_contribution_score: Number(row.avg_contribution_score) || 0,
+      avg_final_score: Number(row.avg_final_score) || 0,
+      max_final_score: Number(row.max_final_score) || 0,
+      leader_username: row.leader_username,
+      leader_name: row.leader_name ?? null,
+      leader_avatar_url: row.leader_avatar_url ?? "",
+      leader_repo_score: Number(row.leader_repo_score) || 0,
+      leader_pr_score: Number(row.leader_pr_score) || 0,
+      leader_contribution_score: Number(row.leader_contribution_score) || 0,
+      leader_final_score: Number(row.leader_final_score) || 0,
+    }));
   }
 
   // ── System logs & observability ─────────────────────────────────────

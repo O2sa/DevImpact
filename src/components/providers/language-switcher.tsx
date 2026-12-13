@@ -65,14 +65,14 @@ export function LanguageSwitcher() {
         aria-expanded={open}
         aria-label="Select language"
         className={cn(
-          "flex h-9 min-w-[78px] items-center justify-between rounded-lg border border-input bg-background px-2.5 text-sm text-foreground transition-colors sm:min-w-[140px] sm:px-3",
+          "flex h-9 min-w-[68px] items-center justify-between gap-1 rounded-lg border border-input bg-background px-2 text-xs text-foreground transition-colors sm:px-2.5 sm:text-sm md:min-w-[140px] md:px-3",
           "focus:outline-none focus:ring-2 focus:ring-primary/60",
           open && "ring-2 ring-primary/60",
         )}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <span className="sm:hidden">{locale.toUpperCase()}</span>
-        <span className="hidden sm:inline">{currentLocale?.label ?? locale}</span>
+        <span className="md:hidden">{locale.toUpperCase()}</span>
+        <span className="hidden md:inline">{currentLocale?.label ?? locale}</span>
         <svg
           viewBox="0 0 24 24"
           fill="none"

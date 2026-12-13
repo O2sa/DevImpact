@@ -4,11 +4,53 @@ import { middleware } from "@/middleware";
 import { LOCALE_COOKIE } from "@/lib/i18n/core";
 
 describe("middleware transparent locale rewrite", () => {
-  it("rewrites / to /[defaultLocale] without setting cookie so responses stay cacheable", () => {
+  it("rewrites / to /[defaultLocale] with 7-day home cache headers and without setting cookie", () => {
     const req = new NextRequest("http://localhost:3000/");
     const res = middleware(req);
 
     expect(res.headers.get("x-middleware-rewrite")).toBe("http://localhost:3000/en");
+    expect(res.cookies.get(LOCALE_COOKIE)).toBeUndefined();
+    expect(res.headers.get("cloudflare-cdn-cache-control")).toBe(
+      "public, max-age=604800, stale-while-revalidate=86400",
+    );
+    expect(res.headers.get("cdn-cache-control")).toBe(
+      "public, max-age=604800, stale-while-revalidate=86400",
+    );
+    expect(res.headers.get("cache-control")).toBe(
+      "public, max-age=300, s-maxage=604800, stale-while-revalidate=86400",
+    );
+  });
+
+  it("redirects / to /ar with 307 and private no-store CDN cache headers when app-locale cookie is ar", () => {
+    const req = new NextRequest("http://localhost:3000/", {
+      headers: {
+        cookie: `${LOCALE_COOKIE}=ar`,
+      },
+    });
+    const res = middleware(req);
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/ar");
+    expect(res.headers.get("cache-control")).toContain("private");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("cloudflare-cdn-cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cdn-cache-control")).toBe("private, no-store");
+  });
+
+  it("redirects / to /ar with 307 and private no-store CDN cache headers when Accept-Language is ar", () => {
+    const req = new NextRequest("http://localhost:3000/", {
+      headers: {
+        "accept-language": "ar-SA,ar;q=0.9,en;q=0.8",
+      },
+    });
+    const res = middleware(req);
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/ar");
+    expect(res.headers.get("cache-control")).toContain("private");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("cloudflare-cdn-cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cdn-cache-control")).toBe("private, no-store");
     expect(res.cookies.get(LOCALE_COOKIE)).toBeUndefined();
   });
 
@@ -50,6 +92,8 @@ describe("middleware transparent locale rewrite", () => {
       "http://localhost:3000/en/scoring-methodology",
     );
     expect(res.cookies.get(LOCALE_COOKIE)).toBeUndefined();
+    expect(res.headers.get("cloudflare-cdn-cache-control")).toBeNull();
+    expect(res.headers.get("cdn-cache-control")).toBeNull();
   });
 
   it("passes through without rewrite if path already starts with supported locale", () => {

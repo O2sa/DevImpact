@@ -62,7 +62,7 @@ export function UserProfileClient({ user, location }: Props) {
 
   const displayName = user.name?.trim() || user.username;
   const githubUrl = `https://github.com/${user.username}`;
-  const compareUrl = `/?user1=${encodeURIComponent(user.username)}`;
+  const compareUrl = `/compare?user1=${encodeURIComponent(user.username)}`;
   const scoreColor = (s: number) =>
     s >= 80 ? "brightgreen" : s >= 60 ? "green" : s >= 40 ? "yellow" : s >= 20 ? "orange" : "red";
   const esc = (s: string) => s.replace(/-/g, "--").replace(/_/g, "__").replace(/ /g, "_");

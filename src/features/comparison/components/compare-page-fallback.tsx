@@ -1,6 +1,6 @@
 import { Skeleton } from "@/components/ui";
 
-export function HomePageFallback() {
+export function ComparePageFallback() {
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-10">
       <div className="rounded-2xl border border-border bg-card/90 p-6 shadow-lg backdrop-blur">

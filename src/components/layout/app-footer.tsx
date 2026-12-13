@@ -5,6 +5,13 @@ import { Link } from "@/components/ui/link";
 import { cn } from "@/utils/cn";
 import { GithubLink } from "./github-link";
 
+const FOOTER_LINKS = [
+  { href: "/compare", labelKey: "nav.compare" },
+  { href: "/leaderboard", labelKey: "nav.leaderboard" },
+  { href: "/about", labelKey: "footer.about" },
+  { href: "/scoring-methodology", labelKey: "footer.methodology" },
+] as const;
+
 export function AppFooter() {
   const { t } = useTranslation();
 
@@ -45,19 +52,18 @@ export function AppFooter() {
             >
               {t("footer.note")}
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-4 md:justify-end">
-              <Link
-                href="/about"
-                className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
-              >
-                {t("footer.about")}
-              </Link>
-              <Link
-                href="/scoring-methodology"
-                className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
-              >
-                {t("footer.methodology")}
-              </Link>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:justify-end">
+              {FOOTER_LINKS.map(({ href, labelKey }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="text-xs font-medium text-foreground/80 underline-offset-4 transition-colors hover:text-primary hover:underline"
+                >
+                  {t(labelKey)}
+                </Link>
+              ))}
+            </div>
+            <div className="flex justify-center md:justify-end">
               <GithubLink variant="prominent" />
             </div>
           </div>

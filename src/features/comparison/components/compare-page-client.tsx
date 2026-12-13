@@ -13,7 +13,7 @@ import { type ComparisonPreset } from "../config/comparison-presets";
 import { PresetPills } from "./preset-pills";
 import { Button } from "@/components/ui";
 
-export function HomePageClient() {
+export function ComparePageClient() {
   const { t } = useTranslation();
   const {
     username1,

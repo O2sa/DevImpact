@@ -70,7 +70,10 @@ describe("AboutPage and AboutPageClient", () => {
     expect(screen.getByRole("link", { name: /@maulik/i })).toHaveAttribute("href", "/user/maulik");
     expect(screen.getByText(/168 commits/i)).toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: /compare developers/i })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /compare developers/i })).toHaveAttribute(
+      "href",
+      "/compare",
+    );
     expect(screen.getByRole("link", { name: /explore leaderboards/i })).toHaveAttribute(
       "href",
       "/leaderboard",
