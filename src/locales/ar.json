@@ -238,6 +238,8 @@
   "nav.leaderboard": "لوحة المتصدرين",
   "nav.menu": "فتح قائمة التنقل",
   "nav.closeMenu": "إغلاق قائمة التنقل",
+  "notfound.title": "الصفحة غير موجودة",
+  "notfound.description": "الصفحة التي تبحث عنها غير موجودة أو ربما تم نقلها.",
   "language.focus": "تركيز اللغة",
   "language.match": "تطابق اللغة",
   "language.optionalNote": "النتيجة اللغوية اختيارية ولا تستبدل النتيجة العامة.",
