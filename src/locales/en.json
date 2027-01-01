@@ -238,6 +238,8 @@
   "nav.leaderboard": "Leaderboard",
   "nav.menu": "Open navigation menu",
   "nav.closeMenu": "Close navigation menu",
+  "notfound.title": "Page Not Found",
+  "notfound.description": "The page you are looking for doesn't exist or may have been moved.",
   "language.focus": "Language Focus",
   "language.match": "Language match",
   "language.optionalNote": "Language-focused score is optional and does not replace the overall score.",
